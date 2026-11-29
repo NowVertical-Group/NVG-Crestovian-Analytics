@@ -67,8 +67,8 @@ class TriageDecision(BaseModel):
 class ResolveRequest(BaseModel):
     dag_id: str
     task_id: str
-    airflow_url: str = "http://localhost:8080"
-    airflow_user: str = "admin"
+    airflow_url: str = Field(default="http://localhost:8080", exclude=True, repr=False)
+    airflow_user: str = Field(default="admin", exclude=True, repr=False)
     airflow_password: str = Field(default="admin", exclude=True, repr=False)
     target: ActionTarget | None = None
     pipeline_id: str | None = None

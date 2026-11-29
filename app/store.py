@@ -35,6 +35,7 @@ class Store:
                     event_id text PRIMARY KEY,
                     incident_id text NOT NULL REFERENCES incidents,
                     document jsonb NOT NULL,
+                    source_document jsonb NOT NULL,
                     captured_at timestamptz NOT NULL DEFAULT now()
                 );
                 CREATE TABLE IF NOT EXISTS activity (

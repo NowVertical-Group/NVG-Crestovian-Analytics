@@ -1,6 +1,6 @@
 ---
 id: 01
-status: open
+status: implemented
 blocked_by: []
 ---
 # Core state and policy
@@ -26,3 +26,23 @@ Keep operation and approval primitives available to the execution worker.
 
 Document the public Python interfaces for the next tickets.
 Do not implement agent modules, Airflow HTTP calls, or the dashboard in this ticket.
+
+## Implementation result
+
+The branch `codex/mvp-core` implements the core contracts and worker commands.
+The ticket remains subject to integration review and merge.
+See [Core Python interfaces](../core-interfaces.md) for the public contracts.
+
+The verification used PostgreSQL in `airflow-postgres-1` on 30 November 2026.
+Each test used a separate application schema.
+The tests removed their schemas after completion.
+The command `.venv/bin/pytest tests/test_worker.py tests/test_budget.py tests/test_triage.py -q` passed 40 tests.
+The checks cover event intake, prior attempt history, duplicate delivery, queue claims, restart recovery, stored plans, approval expiry, operation locks, setting scope, credential removal, and the shared model budget.
+The concurrency checks used real PostgreSQL transactions.
+The test suite also passed the existing triage checks.
+
+This ticket did not run a model provider check or an Airflow remedial write.
+The Airflow worker must check live state before event routing and operation submission.
+The documentation does not claim full ASD-STE100 conformity.
+The official FAQ and Issue 9 PDF returned HTTP 403 during this task.
+A complete vocabulary and rule review could not run.

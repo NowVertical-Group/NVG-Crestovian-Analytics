@@ -12,15 +12,27 @@ class BatchETLPolicy:
             return "The revenue SLA breach requires immediate review"
         return None
 
+    def operation_error(self, operation) -> str | None:
+        if operation.target.map_index >= 0:
+            return "Mapped tasks require manual handling with this Airflow API"
+        if operation.kind == "manual":
+            return "Manual operations cannot execute"
+        if operation.kind == "rerun_task" and operation.expected_state not in {"failed", "upstream_failed"}:
+            return "Only failed tasks can be rerun"
+        if operation.kind == "set_variable":
+            if operation.target.dag_id != "web_analytics" or operation.setting_key != "web_analytics_user_column" or operation.new_value != "user_id":
+                return "The setting change is not permitted"
+        return None
+
     def plan_error(self, plan: RecoveryPlan) -> str | None:
         if not plan.executable or not plan.operations:
             return "The plan has no executable operations"
-        if any(operation.target.map_index >= 0 for operation in plan.operations):
-            return "Mapped tasks require manual handling with this Airflow API"
+        for operation in plan.operations:
+            error = self.operation_error(operation)
+            if error:
+                return error
         if plan.missing_evidence:
             return "Required evidence is missing"
-        if any(operation.kind == "manual" for operation in plan.operations):
-            return "Manual operations cannot execute"
         if any(operation.kind == "rerun_task" for operation in plan.operations):
             if plan.recovery_basis is None:
                 return "A rerun requires verified repair or confirmed upstream recovery"

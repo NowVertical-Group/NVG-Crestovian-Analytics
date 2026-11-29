@@ -104,6 +104,27 @@ Missing pricing blocks a reservation.
 Each provider request needs a unique `call_id`.
 Formatting requests and provider retries also need reservations.
 A repeated `call_id` reuses its reservation.
+The result has `new_reservation=False` for that call.
+Do not send another provider request for that result.
 Unknown usage keeps the complete reservation.
 Both agents share the fixed `$3.00` UTC daily limit.
 `BudgetExceeded` blocks a call before the provider request.
+
+## Policy and credentials
+
+`get_policy(pipeline_type)` selects the policy class.
+Unknown types cannot execute.
+`urgent_reason(event)` checks the known urgent prohibitions.
+`operation_error(operation)` checks the permitted operation scope.
+`plan_error(plan)` checks the complete proposed plan.
+Approval and operation submission also check the stored incident events.
+A model proposal cannot override an urgent prohibition.
+
+The permitted setting is `web_analytics_user_column` on `web_analytics`.
+The permitted new value is `user_id`.
+The adapter must establish the live old value or its confirmed absence.
+The adapter must use server configuration for its Airflow URL and credentials.
+`ResolveRequest` accepts the legacy connection fields.
+`ResolveRequest.model_dump()` excludes those fields.
+Stored evidence removes credential fields and configured credential values.
+Token counts remain available for cost records.

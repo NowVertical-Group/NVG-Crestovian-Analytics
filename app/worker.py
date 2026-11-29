@@ -4,7 +4,7 @@ from uuid import uuid4
 
 from psycopg.types.json import Jsonb
 
-from app.models import PipelineEvent, RecoveryPlan, TaskSnapshot
+from app.models import AttemptRecord, PipelineEvent, RecoveryPlan, TaskSnapshot
 from app.policy import event_route, get_policy
 from app.redaction import redact
 from app.store import Store
@@ -39,13 +39,36 @@ class Worker:
         identity = event.target.task_key() if event.target else 'event:' + event.event_id
         document = redact(event.model_dump(mode='json'))
         with self.store.transaction() as connection:
+            connection.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))', ('event:' + event.event_id,))
             # The target lock also serializes distinct event IDs for the same task.
             connection.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))', (identity,))
-            previous = connection.execute('SELECT incident_id, document FROM events WHERE event_id=%s', (event.event_id,)).fetchone()
+            previous = connection.execute('SELECT incident_id, source_document FROM events WHERE event_id=%s', (event.event_id,)).fetchone()
             if previous:
-                if previous['document'] != document:
+                if previous['source_document'] != document:
                     raise ConflictError('The event ID already identifies different evidence')
                 return self._incident(connection, previous['incident_id'])
+            if status == 'queued' and event.status == 'failed' and event.target:
+                recovery = connection.execute("SELECT status FROM operations WHERE resource_key=%s AND kind='rerun_task' AND status IN ('submitted','unknown','succeeded') ORDER BY created_at DESC LIMIT 1", (identity,)).fetchone()
+                if recovery:
+                    status = 'escalated' if recovery['status'] == 'succeeded' else 'needs_review'
+                    reason = 'The approved recovery failed' if status == 'escalated' else 'The prior recovery result requires reconciliation'
+            source_document = dict(document)
+            prior_events = connection.execute('''SELECT e.document FROM events e JOIN incidents i USING (incident_id)
+                WHERE i.target_key=%s ORDER BY e.captured_at''', (identity,)).fetchall()
+            prior_attempts = {}
+            for prior in prior_events:
+                prior_event = PipelineEvent.model_validate(prior['document'])
+                for attempt in prior_event.attempt_history or []:
+                    if attempt.observed_at <= event.timestamp:
+                        prior_attempts[attempt.try_number] = attempt.model_dump(mode='json')
+                prior_target = prior_event.target
+                if prior_target and event.target and 0 < prior_target.observed_try_number < event.target.observed_try_number and prior_event.timestamp <= event.timestamp:
+                    attempt = AttemptRecord(try_number=prior_target.observed_try_number, state=prior_event.status, observed_at=prior_event.timestamp, evidence_refs=['event:' + prior_event.event_id])
+                    prior_attempts[attempt.try_number] = attempt.model_dump(mode='json')
+            if prior_attempts:
+                for attempt in event.attempt_history or []:
+                    prior_attempts[attempt.try_number] = attempt.model_dump(mode='json')
+                document['attempt_history'] = [prior_attempts[number] for number in sorted(prior_attempts)]
             incident_id = str(uuid4())
             incident_document = {'target': document.get('target'), 'reason': reason}
             row = connection.execute('''INSERT INTO incidents (incident_id, target_key, status, document)
@@ -53,7 +76,7 @@ class Worker:
                 SET status=EXCLUDED.status, document=EXCLUDED.document, updated_at=now()
                 RETURNING incident_id''', (incident_id, identity, status, Jsonb(incident_document))).fetchone()
             incident_id = row['incident_id']
-            connection.execute('INSERT INTO events VALUES (%s,%s,%s,now())', (event.event_id, incident_id, Jsonb(document)))
+            connection.execute('INSERT INTO events (event_id,incident_id,document,source_document) VALUES (%s,%s,%s,%s)', (event.event_id, incident_id, Jsonb(document), Jsonb(source_document)))
             self._activity(connection, incident_id, {'kind': 'event', 'event_id': event.event_id, 'status': status, 'reason': reason})
             if status == 'queued':
                 self._queue(connection, 'investigate:' + incident_id, incident_id, 'investigate', {})
@@ -73,8 +96,14 @@ class Worker:
         result.update(incident_id=incident_id, status=incident['status'])
         for table in ('events', 'activity', 'plans', 'operations'):
             order = 'captured_at' if table == 'events' else 'activity_id' if table == 'activity' else 'version' if table == 'plans' else 'created_at'
-            rows = connection.execute(f'SELECT document FROM {table} WHERE incident_id=%s ORDER BY {order}', (incident_id,)).fetchall()
-            result[table] = [row['document'] for row in rows]
+            columns = 'document, status' if table == 'plans' else 'document'
+            rows = connection.execute(f'SELECT {columns} FROM {table} WHERE incident_id=%s ORDER BY {order}', (incident_id,)).fetchall()
+            result[table] = []
+            for row in rows:
+                document = dict(row['document'])
+                if table == 'plans':
+                    document['status'] = row['status']
+                result[table].append(document)
         return result
 
     def get_incident(self, incident_id):
@@ -137,6 +166,9 @@ class Worker:
                 if existing['document'] != document:
                     raise ConflictError('A stored plan version is immutable')
                 return existing['document']
+            prior_owner = connection.execute('SELECT incident_id FROM plans WHERE plan_id=%s LIMIT 1', (plan.plan_id,)).fetchone()
+            if prior_owner and prior_owner['incident_id'] != plan.incident_id:
+                raise ConflictError('The plan ID belongs to another incident')
             latest = connection.execute('SELECT max(version) AS version FROM plans WHERE plan_id=%s', (plan.plan_id,)).fetchone()['version']
             if latest is not None and plan.version <= latest:
                 raise ConflictError('The plan version must increase')
@@ -170,6 +202,23 @@ class Worker:
                 plan['status'] = 'saved'
             return plan
 
+    def _execution_error(self, connection, plan):
+        policy = get_policy(plan.pipeline_type)
+        if policy is None:
+            return 'Unknown pipeline type'
+        error = policy.plan_error(plan)
+        if error:
+            return error
+        rows = connection.execute('SELECT document FROM events WHERE incident_id=%s', (plan.incident_id,)).fetchall()
+        for row in rows:
+            event = PipelineEvent.model_validate(row['document'])
+            if event.pipeline_type != plan.pipeline_type:
+                return 'The plan pipeline type does not match the incident'
+            urgent = policy.urgent_reason(event)
+            if urgent:
+                return urgent
+        return None
+
     def approve_plan(self, plan_id, version, reviewer_name, now=None):
         reviewer_name = reviewer_name.strip()
         if not reviewer_name or len(reviewer_name) > 120:
@@ -184,8 +233,7 @@ class Worker:
             if latest != version:
                 raise ConflictError('Only the latest stored version can be approved')
             parsed = RecoveryPlan.model_validate(plan)
-            policy = get_policy(parsed.pipeline_type)
-            error = policy.plan_error(parsed) if policy else 'Unknown pipeline type'
+            error = self._execution_error(connection, parsed)
             if error:
                 raise ConflictError(error)
             approval = {'plan_id': plan_id, 'version': version, 'reviewer_name': reviewer_name, 'approved_at': now.isoformat(), 'expires_at': (now + timedelta(minutes=30)).isoformat(), 'target': plan['target']}
@@ -195,3 +243,145 @@ class Worker:
             self._activity(connection, plan['incident_id'], {'kind': 'approval', **approval})
             plan['status'] = 'approved'
             return {'plan': plan, 'approval': approval}
+
+    def begin_operation(self, plan_id, version, operation_id, now=None):
+        import json
+        now = utc_time(now)
+        operation_key = json.dumps([plan_id, version, operation_id], separators=(',', ':'))
+        with self.store.transaction() as connection:
+            plan = self._plan(connection, plan_id, version, lock=True)
+            existing = connection.execute('SELECT document FROM operations WHERE operation_key=%s', (operation_key,)).fetchone()
+            if existing:
+                return {'submit': False, 'operation': existing['document']}
+            latest = connection.execute('SELECT max(version) AS version FROM plans WHERE plan_id=%s', (plan_id,)).fetchone()['version']
+            if latest != version:
+                raise ConflictError('The approved plan version is no longer current')
+            approval = connection.execute('SELECT * FROM approvals WHERE plan_id=%s AND version=%s FOR UPDATE', (plan_id, version)).fetchone()
+            if approval is None:
+                raise ConflictError('The stored plan has no approval')
+            if approval['used_at'] is None and approval['expires_at'] <= now:
+                raise ConflictError('The unused approval has expired')
+            parsed = RecoveryPlan.model_validate(plan)
+            error = self._execution_error(connection, parsed)
+            if error:
+                raise ConflictError(error)
+            selected = None
+            for operation in parsed.operations:
+                if operation.operation_id == operation_id:
+                    selected = operation
+                    break
+                earlier_key = json.dumps([plan_id, version, operation.operation_id], separators=(',', ':'))
+                earlier = connection.execute('SELECT status FROM operations WHERE operation_key=%s', (earlier_key,)).fetchone()
+                if earlier is None or earlier['status'] != 'succeeded':
+                    raise ConflictError('An earlier operation has not succeeded')
+            if selected is None:
+                raise ConflictError('The operation is not in the approved plan')
+            resource_key = selected.resource_key()
+            connection.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))', (resource_key,))
+            lock = connection.execute('SELECT operation_key FROM resource_locks WHERE resource_key=%s', (resource_key,)).fetchone()
+            if lock:
+                raise ConflictError('The resource has an active or uncertain operation')
+            if selected.kind == 'rerun_task':
+                prior = connection.execute("SELECT operation_key FROM operations WHERE resource_key=%s AND kind='rerun_task' AND status IN ('submitted','unknown','succeeded') LIMIT 1", (resource_key,)).fetchone()
+                if prior:
+                    raise ConflictError('The task already has an approved recovery rerun')
+            document = {'operation_key': operation_key, 'plan_id': plan_id, 'version': version, 'incident_id': plan['incident_id'], 'operation': selected.model_dump(mode='json'), 'status': 'submitted', 'submitted_at': now.isoformat(), 'result': None}
+            connection.execute('INSERT INTO operations (operation_key,plan_id,version,incident_id,resource_key,kind,status,document) VALUES (%s,%s,%s,%s,%s,%s,%s,%s)', (operation_key, plan_id, version, plan['incident_id'], resource_key, selected.kind, 'submitted', Jsonb(redact(document))))
+            connection.execute('INSERT INTO resource_locks VALUES (%s,%s)', (resource_key, operation_key))
+            connection.execute('UPDATE approvals SET used_at=COALESCE(used_at,%s) WHERE plan_id=%s AND version=%s', (now, plan_id, version))
+            connection.execute("UPDATE plans SET status='executing' WHERE plan_id=%s AND version=%s", (plan_id, version))
+            self._activity(connection, plan['incident_id'], {'kind': 'operation', **document})
+            return {'submit': True, 'operation': redact(document)}
+
+    def get_operation(self, operation_key):
+        with self.store.transaction() as connection:
+            row = connection.execute('SELECT document FROM operations WHERE operation_key=%s', (operation_key,)).fetchone()
+            if row is None:
+                raise KeyError(operation_key)
+            return row['document']
+
+    def finish_operation(self, operation_key, status, result):
+        if status not in {'succeeded', 'failed', 'unknown'}:
+            raise ValueError('Invalid operation result status')
+        result = redact(result)
+        with self.store.transaction() as connection:
+            row = connection.execute('SELECT * FROM operations WHERE operation_key=%s FOR UPDATE', (operation_key,)).fetchone()
+            if row is None:
+                raise KeyError(operation_key)
+            document = row['document']
+            if row['status'] in {'succeeded', 'failed'}:
+                if status != row['status'] or result != document['result']:
+                    raise ConflictError('A known operation result cannot be replaced')
+                return document
+            document.update(status=status, result=result)
+            connection.execute('UPDATE operations SET status=%s, document=%s WHERE operation_key=%s', (status, Jsonb(document), operation_key))
+            if status != 'unknown':
+                connection.execute('DELETE FROM resource_locks WHERE operation_key=%s', (operation_key,))
+            else:
+                connection.execute("UPDATE incidents SET status='needs_review', updated_at=now() WHERE incident_id=%s", (row['incident_id'],))
+                connection.execute("UPDATE plans SET status='needs_review' WHERE plan_id=%s AND version=%s", (row['plan_id'], row['version']))
+            self._activity(connection, row['incident_id'], {'kind': 'operation_result', **document})
+            return document
+
+    def prior_recovery(self, target):
+        with self.store.transaction() as connection:
+            rows = connection.execute("SELECT document FROM operations WHERE resource_key=%s AND kind='rerun_task' ORDER BY created_at", (target.task_key(),)).fetchall()
+            return [row['document'] for row in rows]
+
+    def reserve_model_call(self, call_id, incident_id, agent, maximum_cost, now=None):
+        if maximum_cost is None:
+            raise BudgetExceeded('Model pricing is missing')
+        maximum_cost = Decimal(str(maximum_cost))
+        if not maximum_cost.is_finite() or maximum_cost <= 0:
+            raise BudgetExceeded('Maximum model cost must be positive and known')
+        if maximum_cost.as_tuple().exponent < -8:
+            raise ValueError('Model cost supports at most eight decimal places')
+        if not call_id or not incident_id or agent not in {'triage', 'resolve'}:
+            raise ValueError('A call ID, incident ID, and known agent are required')
+        now = utc_time(now)
+        day = now.date()
+        with self.store.transaction() as connection:
+            connection.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))', ('model:' + call_id,))
+            existing = connection.execute('SELECT * FROM model_calls WHERE call_id=%s', (call_id,)).fetchone()
+            if existing:
+                if (existing['incident_id'], existing['agent'], existing['maximum_cost']) != (incident_id, agent, maximum_cost):
+                    raise ConflictError('The model call ID already has a different reservation')
+                return {**existing['document'], 'new_reservation': False}
+            connection.execute('INSERT INTO budget_days (day) VALUES (%s) ON CONFLICT DO NOTHING', (day,))
+            budget = connection.execute('SELECT committed FROM budget_days WHERE day=%s FOR UPDATE', (day,)).fetchone()
+            if budget['committed'] + maximum_cost > Decimal('3.00'):
+                raise BudgetExceeded('The shared UTC daily model budget is exhausted')
+            document = {'call_id': call_id, 'day': day.isoformat(), 'incident_id': incident_id, 'agent': agent, 'maximum_cost': str(maximum_cost), 'actual_cost': None, 'status': 'reserved', 'usage': None}
+            connection.execute('INSERT INTO model_calls (call_id,day,incident_id,agent,maximum_cost,document) VALUES (%s,%s,%s,%s,%s,%s)', (call_id, day, incident_id, agent, maximum_cost, Jsonb(document)))
+            connection.execute('UPDATE budget_days SET committed=committed+%s WHERE day=%s', (maximum_cost, day))
+            return {**document, 'new_reservation': True}
+
+    def settle_model_call(self, call_id, actual_cost=None, usage=None):
+        if actual_cost is not None:
+            actual_cost = Decimal(str(actual_cost))
+            if not actual_cost.is_finite() or actual_cost < 0:
+                raise ValueError('Actual cost must be a known nonnegative amount')
+            if actual_cost.as_tuple().exponent < -8:
+                raise ValueError('Model cost supports at most eight decimal places')
+        with self.store.transaction() as connection:
+            row = connection.execute('SELECT * FROM model_calls WHERE call_id=%s FOR UPDATE', (call_id,)).fetchone()
+            if row is None:
+                raise KeyError(call_id)
+            document = row['document']
+            if row['actual_cost'] is not None:
+                if actual_cost is not None and actual_cost != row['actual_cost']:
+                    raise ConflictError('The known model charge cannot be replaced')
+                return document
+            document.update(status='unknown' if actual_cost is None else 'settled', actual_cost=None if actual_cost is None else str(actual_cost), usage=redact(usage))
+            if actual_cost is not None:
+                difference = actual_cost - row['maximum_cost']
+                connection.execute('UPDATE budget_days SET committed=committed+%s WHERE day=%s', (difference, row['day']))
+            connection.execute('UPDATE model_calls SET actual_cost=%s, document=%s WHERE call_id=%s', (actual_cost, Jsonb(document), call_id))
+            return document
+
+    def model_budget(self, now=None):
+        day = utc_time(now).date()
+        with self.store.transaction() as connection:
+            row = connection.execute('SELECT committed FROM budget_days WHERE day=%s', (day,)).fetchone()
+            committed = row['committed'] if row else Decimal('0')
+            return {'day': day.isoformat(), 'limit': Decimal('3.00'), 'committed': committed, 'available': max(Decimal('0'), Decimal('3.00') - committed)}
