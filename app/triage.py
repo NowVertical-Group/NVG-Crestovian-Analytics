@@ -1,128 +1,50 @@
+import asyncio
 import json
-import os
+from datetime import datetime
 from pathlib import Path
 
-import httpx
-from dotenv import load_dotenv
-
-from app.models import TriageDecision
-
-load_dotenv()
-
-LLM_API_KEY = os.environ.get("LLM_API_KEY", "")
-LLM_BASE_URL = os.environ.get("LLM_BASE_URL", "https://api.openai.com/v1")
-LLM_MODEL = os.environ.get("LLM_MODEL", "gpt-4o-mini")
-
-_DATA_DIR = Path(__file__).parent.parent / "mock_data"
+_DATA = Path(__file__).resolve().parents[1] / 'mock_data'
+_CATALOG = {entry['pipeline_id']: entry for entry in json.loads((_DATA / 'pipeline_catalog.json').read_text())}
 
 
-def _load_json(name: str) -> object:
-    path = _DATA_DIR / name
-    return json.loads(path.read_text()) if path.exists() else None
+def catalog_entry(pipeline_id):
+    return _CATALOG.get(pipeline_id)
 
 
-_CATALOG: dict[str, dict] = {
-    p["pipeline_id"]: p
-    for p in (_load_json("pipeline_catalog.json") or [])
-}
-_RUN_HISTORY: dict[str, list] = _load_json("run_history.json") or {}
+def pipeline_for_dag(dag_id):
+    for entry in _CATALOG.values():
+        if entry['dag_id'] == dag_id:
+            return entry['pipeline_id']
+    return None
 
 
-def _build_prompt(event: dict) -> str:
-    pipeline_id = event.get("pipeline_id", "")
-    catalog_entry = _CATALOG.get(pipeline_id)
-    run_history = _RUN_HISTORY.get(pipeline_id, [])
-
-    parts = [
-        "You are a data pipeline triage assistant for Crestovian Analytics.",
-        "",
-        "## Pipeline Event",
-        json.dumps(event, indent=2, default=str),
-    ]
-
-    if catalog_entry:
-        parts += [
-            "",
-            "## Pipeline Catalog Entry",
-            json.dumps(catalog_entry, indent=2),
-        ]
-
-    if run_history:
-        recent = run_history[:7]
-        parts += [
-            "",
-            f"## Recent Run History (last {len(recent)} runs)",
-            json.dumps(recent, indent=2),
-        ]
-
-    parts += [
-        "",
-        "## Decision",
-        "Based on the event, catalog entry, and run history, choose one action:",
-        "- retry: the failure is transient; a re-run is likely to succeed",
-        "- skip: the failure is expected, covered by the next scheduled run, or the pipeline is deprecated / SLA already missed",
-        "- escalate: the failure requires immediate human intervention",
-        "",
-        'Respond with JSON only: {"action": "retry"|"skip"|"escalate", "reasoning": "<one or two sentences>"}',
-    ]
-
-    return "\n".join(parts)
+def run_history(pipeline_id, as_of):
+    history = json.loads((_DATA / 'run_history.json').read_text())
+    entries = []
+    for entry in history.get(pipeline_id, []):
+        completed = entry.get('completed_at')
+        if completed and datetime.fromisoformat(completed.replace('Z', '+00:00')) <= as_of:
+            entries.append(entry)
+    entries.sort(key=lambda entry: entry['completed_at'], reverse=True)
+    return entries[:7]
 
 
-def _parse_response(raw: str) -> tuple[str, str]:
-    """Extract (action, reasoning) from LLM response, handling markdown fences."""
-    text = raw.strip()
-    if text.startswith("```"):
-        lines = text.splitlines()
-        inner = lines[1:-1] if lines[-1].strip() == "```" else lines[1:]
-        text = "\n".join(inner).strip()
+def triage_event(event, *, runner=None, incident_id=None):
+    from app.agent_runtime import AgentRunner
+    from app.config import Settings
+    from app.models import PipelineEvent
+    from app.store import Store
+    from app.worker import Worker
 
-    try:
-        parsed = json.loads(text)
-        action = str(parsed.get("action", "")).lower()
-        reasoning = str(parsed.get("reasoning", raw))
-    except (json.JSONDecodeError, AttributeError):
-        # Fall back to keyword scan — prefer escalate when ambiguous
-        lower = text.lower()
-        if "escalate" in lower:
-            action = "escalate"
-        elif "skip" in lower:
-            action = "skip"
-        elif "retry" in lower:
-            action = "retry"
-        else:
-            action = "escalate"
-        reasoning = raw
-
-    if action not in ("retry", "skip", "escalate"):
-        action = "escalate"
-
-    return action, reasoning
-
-
-def triage_event(event: dict) -> TriageDecision:
-    prompt = _build_prompt(event)
-
-    response = httpx.post(
-        f"{LLM_BASE_URL.rstrip('/')}/chat/completions",
-        headers={
-            "Authorization": f"Bearer {LLM_API_KEY}",
-            "Content-Type": "application/json",
-        },
-        json={
-            "model": LLM_MODEL,
-            "max_tokens": 256,
-            "messages": [{"role": "user", "content": prompt}],
-            "response_format": {"type": "json_object"},
-        },
-        timeout=30.0,
-    )
-    response.raise_for_status()
-    raw = response.json()["choices"][0]["message"]["content"]
-    action, reasoning = _parse_response(raw)
-
-    return TriageDecision(
-        event_id=event["event_id"],
-        action=action,
-        reasoning=reasoning,
-    )
+    event = PipelineEvent.model_validate(event)
+    if runner is None:
+        settings = Settings.from_env()
+        store = Store(settings.database_url, settings.database_schema)
+        store.initialize()
+        worker = Worker(store)
+        incident = worker.intake_event(event)
+        incident_id = incident['incident_id']
+        runner = AgentRunner(worker)
+    if incident_id is None:
+        raise ValueError('An incident ID is required for the shared budget')
+    return asyncio.run(runner.triage(event, incident_id, background=False))

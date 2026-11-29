@@ -103,6 +103,14 @@ class Store:
                     document jsonb NOT NULL
                 );
                 CREATE INDEX IF NOT EXISTS jobs_claim ON jobs (status, lease_until);
+                CREATE TABLE IF NOT EXISTS agent_limits (
+                    incident_id text NOT NULL,
+                    agent text NOT NULL,
+                    started_at timestamptz NOT NULL,
+                    model_requests integer NOT NULL DEFAULT 0,
+                    tool_calls integer NOT NULL DEFAULT 0,
+                    PRIMARY KEY (incident_id, agent)
+                );
                 CREATE INDEX IF NOT EXISTS events_incident ON events (incident_id);
                 CREATE INDEX IF NOT EXISTS operations_resource ON operations (resource_key, kind);
             ''')
