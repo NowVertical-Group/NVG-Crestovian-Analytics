@@ -1,6 +1,6 @@
 ---
 id: 02
-status: implemented-offline
+status: closed
 blocked_by: [01]
 ---
 # Agents and evidence tools
@@ -46,7 +46,10 @@ Model uncertainty prevents execution and preserves the proposed operations for m
 Production model requests remain disabled pending explicit payload approval.
 The runner currently requires `httpx.MockTransport`.
 The activation patch and payload note are review-only files in `/private/tmp/`.
-Ticket 02 remains open until activation and the separate provider check complete.
+Ticket 02 is closed for the offline implementation.
+The code is merged into `codex/agent-mvp`.
+Ticket 02b remains open for production activation and the live provider check.
+Explicit user permission is still pending.
 The earlier four-request provider probe remains exhausted.
 It did not verify a final typed decision.
 
@@ -65,9 +68,16 @@ Do not run the live command until payload approval is recorded.
 The model, provider, and price tier must remain unchanged.
 
 The local checks use sample data and HTTP provider substitutes.
-All 44 tests passed with `.venv/bin/python -m pytest -p no:cacheprovider tests -q --disable-warnings`.
-After the integration merge, all 74 combined tests passed with the same command.
-The offline smoke command also passed with a new case ID.
-These checks do not prove live Airflow or provider compatibility.
+After the integration merge, `UV_CACHE_DIR=/private/tmp/nvg-uv-cache uv sync` completed.
+All 74 tests passed with `UV_CACHE_DIR=/private/tmp/nvg-uv-cache uv run pytest -q`.
+The checks used real PostgreSQL on `localhost:5432`.
+The tests include 21 agent checks, 3 HTTP validation checks, 20 core checks, and 30 Airflow and recovery checks.
+The test run reported 1,012 dependency deprecation warnings.
+The offline smoke command passed with case ID `merge-offline-20261130-970d568`.
+It made two mock model requests.
+It checked an evidence tool result and a typed final decision.
+The runner still requires `httpx.MockTransport`.
+No Google request was sent for these checks.
+Live Airflow and provider compatibility remain unverified.
 The official STE reference and FAQ returned HTTP 403.
 This document does not claim full ASD-STE100 conformity.
