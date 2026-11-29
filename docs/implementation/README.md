@@ -14,7 +14,8 @@ This tracker records code work.
 | [Core state and policy](issues/01-core.md) | None | Closed. Merged into `codex/agent-mvp`. All 40 core and triage tests passed. |
 | [Agents and evidence tools](issues/02-agents.md) | 01 | Open |
 | [Airflow events and execution](issues/03-airflow.md) | 01 | Open |
-| [Services and dashboard](issues/04-services.md) | 02, 03 | Open |
+| [Dashboard](issues/04a-dashboard.md) | 01 | Open |
+| [Services and dashboard](issues/04-services.md) | 02, 03, 04a | Open |
 | [Evaluation and local checks](issues/05-validation.md) | 04 | Open |
 
 Close each ticket after its code passes the required checks and merges into the integration branch.
