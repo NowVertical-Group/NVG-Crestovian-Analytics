@@ -1,6 +1,6 @@
 ---
 id: 03
-status: implemented_pending_merge
+status: closed
 blocked_by: [01]
 ---
 # Airflow events and execution
@@ -41,12 +41,13 @@ Do not change the public FastAPI routes or dashboard in this ticket.
 
 ## Implementation result
 
-The code is implemented on `codex/mvp-airflow`.
-The integration merge remains open.
+The code from `codex/mvp-airflow` is merged into `codex/agent-mvp`.
+The integration merge passed all 70 tests with PostgreSQL.
+The merge passed `git diff --check`.
+All seven Python files in `airflow/dags/` passed AST syntax checks.
 The adapter, worker, executor, and callback interfaces are in [the Airflow reference](../airflow-interfaces.md).
 Sample-data tests use a synthetic Airflow service.
 Transaction and concurrency tests use separate PostgreSQL test schemas.
-The full test suite passes.
 
 Read-only live checks confirmed the failed web analytics attempt and missing Variable.
 The trusted schema reader confirmed `user_id` in `public.web_events`.
