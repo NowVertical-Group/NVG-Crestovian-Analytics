@@ -1,6 +1,6 @@
 ---
 id: 04a
-status: open
+status: implemented_pending_merge
 blocked_by: [01]
 ---
 # Dashboard
@@ -33,3 +33,44 @@ Support keyboard navigation and narrow screens.
 
 Test the actual dashboard in a browser after the service routes are connected.
 Do not change service routes, Python code, dependencies, or the execution worker in this ticket.
+
+## Result
+
+The dashboard uses plain HTML, CSS, and JavaScript in `app/static/`.
+It shows incidents, targets, stored plans, evidence, activity, approval records, and operation results.
+Each operation shows its target and its expected state or setting value.
+Setting values use quotes to preserve empty values and spaces.
+The dashboard keeps successful task evidence visible outside the selected task set.
+
+Each plan action sends the displayed stored version.
+Only **Approve and execute** sends an approval request.
+**Settings** stores **Reviewer name** in browser localStorage.
+Approval records show the reviewer name returned by the server.
+A later name change does not change that record.
+The dashboard polls at two-second intervals.
+The dashboard preserves the selected incident and focused controls.
+A newer plan version disables the old version's controls.
+
+## Checks
+
+- `node --check app/static/dashboard.js` passed.
+- `git diff --check` passed.
+- A local HTTP fixture and isolated headless Chrome checked the dashboard.
+- The browser checked exact prepare, save, and approval request bodies.
+- The browser checked keyboard activation of **Save for manual review**.
+- The browser checked the reviewer requirement and stored approval name.
+- The browser checked literal HTML text in evidence and server errors.
+- The browser checked the manual plan execution restriction.
+- The browser checked an unknown operation result.
+- The browser checked selection, scroll position, and form focus during polling.
+- The browser checked that a new version disables the focused old approval control.
+- The browser checked a 390-pixel viewport with no horizontal overflow.
+- Desktop and narrow-screen images received a visual check.
+
+These browser checks used sample API records.
+They did not check the service routes, live Airflow, model calls, or recovery.
+Ticket 04 must check the dashboard after it connects the service routes.
+The implementation is ready for integration merge.
+
+The official ASD-STE100 PDF and FAQ returned HTTP 403 during this work.
+These notes do not claim full vocabulary and rule conformity.
