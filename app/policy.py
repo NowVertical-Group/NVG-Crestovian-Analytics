@@ -1,16 +1,54 @@
+from datetime import timedelta, timezone
+
 from app.models import PipelineEvent, RecoveryPlan, TaskSnapshot
 
 
 class BatchETLPolicy:
     def urgent_reason(self, event: PipelineEvent) -> str | None:
-        if "CHECKSUM" in (event.error_code or "").upper() or "CORRUPT" in (event.error_code or "").upper():
+        error_text = ((event.error_code or '') + ' ' + (event.error_message or '')).upper()
+        if 'CHECKSUM' in error_text or 'CORRUPT' in error_text:
             return "Possible source corruption requires review"
         metadata = event.metadata or {}
         if event.pipeline_id == "pl_risk_scores" and metadata.get("cannot_meet_market_gate") is True:
             return "The upstream outage prevents completion before the market gate"
         if event.pipeline_id == "pl_revenue_daily" and metadata.get("sla_breached") is True:
             return "The revenue SLA breach requires immediate review"
+        hour = event.timestamp.astimezone(timezone.utc).hour
+        if event.pipeline_id == 'pl_revenue_daily' and hour >= 7:
+            return 'The revenue SLA breach requires immediate review'
+        if event.pipeline_id == 'pl_risk_scores' and hour >= 7:
+            return 'The market gate has passed without confirmed current risk scores'
         return None
+
+    def assessment_rule(self, event, catalog, history):
+        if catalog['type'] != event.pipeline_type:
+            return 'escalate', 'The pipeline type does not match its catalog policy'
+        if catalog.get('deprecated') is True:
+            return 'skip', 'The catalog marks this pipeline as deprecated'
+        if event.pipeline_id == 'pl_report_export' and event.timestamp.astimezone(timezone.utc).hour >= 8:
+            return 'skip', 'The export deadline has passed. The BI team handles this run manually'
+        if event.rows_processed == 0 and (event.status != 'failed' or event.pipeline_id == 'pl_report_export'):
+            return 'escalate', 'Zero output has no independent source-completeness evidence'
+        if event.pipeline_id == 'pl_web_analytics':
+            return self.web_freshness_rule(event, history)
+        return None
+
+    def web_freshness_rule(self, event, history):
+        from datetime import datetime
+
+        now = event.timestamp.astimezone(timezone.utc)
+        next_run = now.replace(minute=0, second=0, microsecond=0)
+        next_run += timedelta(hours=2 - now.hour % 2)
+        for entry in history:
+            if entry.get('status') not in {'succeeded', 'succeeded_after_retry'}:
+                continue
+            completed = datetime.fromisoformat(entry['completed_at'].replace('Z', '+00:00'))
+            if now - completed > timedelta(hours=4):
+                return 'escalate', 'The web dashboard freshness tolerance has expired'
+            if next_run <= completed + timedelta(hours=4):
+                return 'skip', 'The next scheduled web run is within the four-hour freshness tolerance'
+            return 'escalate', 'The next scheduled web run is outside the freshness tolerance'
+        return 'escalate', 'Web dashboard freshness evidence is unavailable'
 
     def operation_error(self, operation) -> str | None:
         if operation.target.map_index >= 0:

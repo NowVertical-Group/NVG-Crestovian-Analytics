@@ -1,6 +1,6 @@
 ---
 id: 02
-status: open
+status: implemented-offline
 blocked_by: [01]
 ---
 # Agents and evidence tools
@@ -31,3 +31,42 @@ Test a real tool request, tool result, and typed final response with the configu
 Do not silently switch models or price tiers.
 Add a repeatable provider smoke command.
 Do not export credentials or raw secret-bearing evidence.
+
+## Offline checkpoint
+
+The offline implementation uses `FunctionAgent` and typed final tools.
+The PostgreSQL ledger limits each agent to four model requests and eight evidence reads for one incident.
+The time limit is 120 seconds across worker restarts.
+Batch tools reuse the single evidence reader.
+Triage cannot read private configuration or schema.
+Only background triage can send a specific question to the private resolver.
+The Airflow adapter remains the only executable-plan builder.
+Model uncertainty prevents execution and preserves the proposed operations for manual review.
+
+Production model requests remain disabled pending explicit payload approval.
+The runner currently requires `httpx.MockTransport`.
+The activation patch and payload note are review-only files in `/private/tmp/`.
+Ticket 02 remains open until activation and the separate provider check complete.
+The earlier four-request provider probe remains exhausted.
+It did not verify a final typed decision.
+
+Use this command for the repeatable offline provider check.
+Use a new case ID for a new check.
+Reuse the same case ID to retain the existing limits.
+
+```sh
+uv run python -m scripts.provider_smoke --offline --case-id offline-20261130
+```
+
+The command uses the separate PostgreSQL schema `provider_smoke`.
+It does not clear prior reservations.
+The live command uses the same module without `--offline`.
+Do not run the live command until payload approval is recorded.
+The model, provider, and price tier must remain unchanged.
+
+The local checks use sample data and HTTP provider substitutes.
+All 44 tests passed with `.venv/bin/python -m pytest -p no:cacheprovider tests -q --disable-warnings`.
+The offline smoke command also passed with a new case ID.
+These checks do not prove live Airflow or provider compatibility.
+The official STE reference and FAQ returned HTTP 403.
+This document does not claim full ASD-STE100 conformity.

@@ -332,8 +332,8 @@ class Worker:
         if maximum_cost is None:
             raise BudgetExceeded('Model pricing is missing')
         maximum_cost = Decimal(str(maximum_cost))
-        if not maximum_cost.is_finite() or maximum_cost <= 0:
-            raise BudgetExceeded('Maximum model cost must be positive and known')
+        if not maximum_cost.is_finite() or maximum_cost < 0:
+            raise BudgetExceeded('Maximum model cost must be nonnegative and known')
         if maximum_cost.as_tuple().exponent < -8:
             raise ValueError('Model cost supports at most eight decimal places')
         if not call_id or not incident_id or agent not in {'triage', 'resolve'}:
@@ -385,3 +385,38 @@ class Worker:
             row = connection.execute('SELECT committed FROM budget_days WHERE day=%s', (day,)).fetchone()
             committed = row['committed'] if row else Decimal('0')
             return {'day': day.isoformat(), 'limit': Decimal('3.00'), 'committed': committed, 'available': max(Decimal('0'), Decimal('3.00') - committed)}
+
+    def reserve_agent_step(self, incident_id, agent, kind='start', *, model_limit=4, tool_limit=8, timeout=120, now=None):
+        if not incident_id or agent not in {'triage', 'resolve'}:
+            raise ValueError('An incident ID and a known agent are required')
+        if kind not in {'start', 'model', 'tool'}:
+            raise ValueError('Unknown agent step')
+        if min(model_limit, tool_limit, timeout) <= 0:
+            raise ValueError('Investigation limits must be positive')
+        supplied_now = now
+        now = utc_time(supplied_now)
+        with self.store.transaction() as connection:
+            connection.execute('INSERT INTO agent_limits (incident_id,agent,started_at) VALUES (%s,%s,%s) ON CONFLICT DO NOTHING', (incident_id, agent, now))
+            row = connection.execute('SELECT * FROM agent_limits WHERE incident_id=%s AND agent=%s FOR UPDATE', (incident_id, agent)).fetchone()
+            now = utc_time(supplied_now)
+            if now < row['started_at'] or (now - row['started_at']).total_seconds() >= timeout:
+                raise BudgetExceeded('The persistent investigation time limit is exhausted')
+            if kind == 'model':
+                if row['model_requests'] >= model_limit:
+                    raise BudgetExceeded('The persistent model request limit is exhausted')
+                row['model_requests'] += 1
+            if kind == 'tool':
+                if row['tool_calls'] >= tool_limit:
+                    raise BudgetExceeded('The persistent evidence tool limit is exhausted')
+                row['tool_calls'] += 1
+            connection.execute('UPDATE agent_limits SET model_requests=%s, tool_calls=%s WHERE incident_id=%s AND agent=%s', (row['model_requests'], row['tool_calls'], incident_id, agent))
+            return row
+
+    def agent_usage(self, incident_id, agent):
+        with self.store.transaction() as connection:
+            return connection.execute('SELECT * FROM agent_limits WHERE incident_id=%s AND agent=%s', (incident_id, agent)).fetchone()
+
+    def model_calls(self, incident_id, agent=None):
+        with self.store.transaction() as connection:
+            rows = connection.execute('SELECT document FROM model_calls WHERE incident_id=%s AND (%s::text IS NULL OR agent=%s) ORDER BY call_id', (incident_id, agent, agent)).fetchall()
+            return [row['document'] for row in rows]
