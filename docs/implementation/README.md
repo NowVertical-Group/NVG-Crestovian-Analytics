@@ -17,7 +17,8 @@ This tracker records code work.
 | [Airflow events and execution](issues/03-airflow.md) | 01 | Closed. Merged into `codex/agent-mvp`. All 70 tests passed with PostgreSQL. Live callback delivery and approved recovery checks remain open. |
 | [Dashboard](issues/04a-dashboard.md) | 01 | Closed. Merged into `codex/agent-mvp`. Sample API browser checks passed. Ticket 04 must check the service routes. |
 | [Services and dashboard](issues/04-services.md) | 02, 03, 04a | Open |
-| [Evaluation and local checks](issues/05-validation.md) | 04 | Open |
+| [Local deployment](issues/04c-deployment.md) | 02, 03 | Open |
+| [Evaluation and local checks](issues/05-validation.md) | 04, 04c | Open |
 
 Close each ticket after its code passes the required checks and merges into the integration branch.
 Keep worktree branches separate.

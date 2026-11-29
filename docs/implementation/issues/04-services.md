@@ -10,9 +10,8 @@ Keep `uvicorn app.main:app` as the public entry point.
 Serve the dashboard and POST /triage there.
 Forward POST /resolve to the separate private resolution service.
 Support direct resolution without a prior triage.
-Add a Dockerfile for each agent service.
 Keep one worker and one shared application PostgreSQL schema.
-Configure local-only host ports.
+Ticket 04c supplies Dockerfiles, Compose configuration, and local run commands.
 
 Implement event intake, incident reads, plan preparation, plan saves, rejection, and approval routes.
 POST /plans/{plan_id}/approve must queue the stored plan once.
@@ -29,4 +28,4 @@ Provide Approve and execute only for supported operations.
 
 Keep output readable, accessible, and free of credentials.
 Use HTTP tests and a browser check.
-Update local run commands and environment examples.
+Coordinate service commands and environment names with ticket 04c.

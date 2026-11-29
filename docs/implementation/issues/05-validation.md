@@ -1,7 +1,7 @@
 ---
 id: 05
 status: open
-blocked_by: [04]
+blocked_by: [04, 04c]
 ---
 # Evaluation and local checks
 
@@ -23,3 +23,6 @@ Record failed or unavailable external checks.
 Complete SUBMISSION.md with implemented architecture, ambiguity rules, stop conditions, cost controls, evaluation results, deployment, and limits.
 Add clear local testing instructions.
 Do not claim that a printed notification proves external dashboard freshness.
+
+Live provider checks also require the permission in ticket 02b.
+Other checks can run while that permission is pending.
