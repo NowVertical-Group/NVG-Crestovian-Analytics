@@ -1,0 +1,36 @@
+# MVP implementation tracker
+
+The user authorized implementation on 30 November 2026.
+Use `codex/agent-mvp` as the integration branch.
+Use [the implementation brief](../wayfinder/implementation-brief.md) as the spec.
+Use [AGENTS.md](../../AGENTS.md) for file layout and code rules.
+The earlier decision tracker remains a decision record.
+This tracker records code work.
+
+## Tickets
+
+| Ticket | Prerequisites | Result |
+| --- | --- | --- |
+| [Core state and policy](issues/01-core.md) | None | Open |
+| [Agents and evidence tools](issues/02-agents.md) | 01 | Open |
+| [Airflow events and execution](issues/03-airflow.md) | 01 | Open |
+| [Services and dashboard](issues/04-services.md) | 02, 03 | Open |
+| [Evaluation and local checks](issues/05-validation.md) | 04 | Open |
+
+Close each ticket after its code passes the required checks and merges into the integration branch.
+Keep worktree branches separate.
+Keep credentials and `.audit/` files out of commits.
+
+## Agreed test interfaces
+
+The user approved these interfaces on 30 November 2026.
+
+- HTTP routes check triage, plans, and approval behavior.
+- The worker checks native retries, duplicate events, and recovery.
+- The Airflow adapter checks the exact tasks and settings that can change.
+- The agent runner checks tool calls, output validation, and cost limits.
+
+Use external service substitutes in sample-data tests.
+Use real PostgreSQL for transaction and concurrency checks.
+Run live Airflow and model checks separately.
+Record each check result and its limits.
