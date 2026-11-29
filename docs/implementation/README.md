@@ -14,7 +14,7 @@ This tracker records code work.
 | [Core state and policy](issues/01-core.md) | None | Closed. Merged into `codex/agent-mvp`. All 40 core and triage tests passed. |
 | [Agents and evidence tools](issues/02-agents.md) | 01 | Open |
 | [Airflow events and execution](issues/03-airflow.md) | 01 | Open |
-| [Dashboard](issues/04a-dashboard.md) | 01 | Open |
+| [Dashboard](issues/04a-dashboard.md) | 01 | Closed. Merged into `codex/agent-mvp`. Sample API browser checks passed. Ticket 04 must check the service routes. |
 | [Services and dashboard](issues/04-services.md) | 02, 03, 04a | Open |
 | [Evaluation and local checks](issues/05-validation.md) | 04 | Open |
 

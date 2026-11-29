@@ -1,6 +1,6 @@
 ---
 id: 04a
-status: implemented_pending_merge
+status: closed
 blocked_by: [01]
 ---
 # Dashboard
@@ -70,7 +70,12 @@ A newer plan version disables the old version's controls.
 These browser checks used sample API records.
 They did not check the service routes, live Airflow, model calls, or recovery.
 Ticket 04 must check the dashboard after it connects the service routes.
-The implementation is ready for integration merge.
+The integration branch `codex/agent-mvp` contains this implementation.
+Merge commit `9f782b4` added the dashboard without conflicts.
+The integration checks passed on 30 November 2026.
+`node --check app/static/dashboard.js` and `git diff --check` passed after the merge.
+The merge did not change the dashboard code.
+The sample API browser checks did not require another run.
 
 The official ASD-STE100 PDF and FAQ returned HTTP 403 during this work.
 These notes do not claim full vocabulary and rule conformity.
