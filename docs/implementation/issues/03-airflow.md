@@ -1,6 +1,6 @@
 ---
 id: 03
-status: open
+status: closed
 blocked_by: [01]
 ---
 # Airflow events and execution
@@ -38,3 +38,20 @@ Separate accepted execution from observed recovery.
 
 Test adapter and worker behavior at the agreed interfaces.
 Do not change the public FastAPI routes or dashboard in this ticket.
+
+## Implementation result
+
+The code from `codex/mvp-airflow` is merged into `codex/agent-mvp`.
+The integration merge passed all 70 tests with PostgreSQL.
+The merge passed `git diff --check`.
+All seven Python files in `airflow/dags/` passed AST syntax checks.
+The adapter, worker, executor, and callback interfaces are in [the Airflow reference](../airflow-interfaces.md).
+Sample-data tests use a synthetic Airflow service.
+Transaction and concurrency tests use separate PostgreSQL test schemas.
+
+Read-only live checks confirmed the failed web analytics attempt and missing Variable.
+The trusted schema reader confirmed `user_id` in `public.web_events`.
+The deployed task-definition API remains unavailable.
+The adapter blocks an executable plan when that evidence is unavailable.
+No live Variable change, task clear, task trigger, or clear preview was submitted.
+Live callback delivery and approved recovery checks remain for the service and validation tickets.

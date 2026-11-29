@@ -133,6 +133,12 @@ class PlanOperation(BaseModel):
         return self.target.task_key()
 
 
+class RecoveryPreconditions(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    task_definitions: list[dict[str, Any]]
+    preserved_tasks: list[TaskSnapshot] = Field(default_factory=list)
+
+
 class RecoveryPlan(BaseModel):
     model_config = ConfigDict(extra="forbid")
     plan_id: str = Field(min_length=1)
@@ -150,6 +156,7 @@ class RecoveryPlan(BaseModel):
     missing_evidence: list[str] = Field(default_factory=list)
     triage: TriageDecision | None = None
     recovery_basis: Literal["verified_repair", "upstream_recovered"] | None = None
+    preconditions: RecoveryPreconditions | None = None
     attempt_history: list[AttemptRecord] | None = None
 
     @model_validator(mode="after")

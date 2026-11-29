@@ -1,7 +1,7 @@
 ---
 id: 04
 status: open
-blocked_by: [02, 03]
+blocked_by: [02, 03, 04a]
 ---
 # Services and dashboard
 

@@ -46,7 +46,7 @@ class Worker:
             if previous:
                 if previous['source_document'] != document:
                     raise ConflictError('The event ID already identifies different evidence')
-                return self._incident(connection, previous['incident_id'])
+                return {**self._incident(connection, previous['incident_id']), 'event_duplicate': True}
             if status == 'queued' and event.status == 'failed' and event.target:
                 recovery = connection.execute("SELECT status FROM operations WHERE resource_key=%s AND kind='rerun_task' AND status IN ('submitted','unknown','succeeded') ORDER BY created_at DESC LIMIT 1", (identity,)).fetchone()
                 if recovery:
@@ -71,6 +71,17 @@ class Worker:
                 document['attempt_history'] = [prior_attempts[number] for number in sorted(prior_attempts)]
             incident_id = str(uuid4())
             incident_document = {'target': document.get('target'), 'reason': reason}
+            current = connection.execute('SELECT status, document FROM incidents WHERE target_key=%s', (identity,)).fetchone()
+            stale_event = False
+            if current and event.target and current['document'].get('target'):
+                current_attempt = current['document']['target']['observed_try_number']
+                stale_event = current_attempt > event.target.observed_try_number
+            if stale_event:
+                urgent_event = status == 'escalated'
+                status = 'escalated' if urgent_event else current['status']
+                incident_document = dict(current['document'])
+                if urgent_event:
+                    incident_document['reason'] = reason
             row = connection.execute('''INSERT INTO incidents (incident_id, target_key, status, document)
                 VALUES (%s,%s,%s,%s) ON CONFLICT (target_key) DO UPDATE
                 SET status=EXCLUDED.status, document=EXCLUDED.document, updated_at=now()
@@ -78,7 +89,7 @@ class Worker:
             incident_id = row['incident_id']
             connection.execute('INSERT INTO events (event_id,incident_id,document,source_document) VALUES (%s,%s,%s,%s)', (event.event_id, incident_id, Jsonb(document), Jsonb(source_document)))
             self._activity(connection, incident_id, {'kind': 'event', 'event_id': event.event_id, 'status': status, 'reason': reason})
-            if status == 'queued':
+            if status == 'queued' and not stale_event:
                 self._queue(connection, 'investigate:' + incident_id, incident_id, 'investigate', {})
             return self._incident(connection, incident_id)
 
@@ -420,3 +431,38 @@ class Worker:
         with self.store.transaction() as connection:
             rows = connection.execute('SELECT document FROM model_calls WHERE incident_id=%s AND (%s::text IS NULL OR agent=%s) ORDER BY call_id', (incident_id, agent, agent)).fetchall()
             return [row['document'] for row in rows]
+
+    def queue_job(self, job_id, incident_id, kind, document):
+        if kind not in {'investigate', 'execute', 'check_event', 'verify'}:
+            raise ValueError('Invalid job kind')
+        with self.store.transaction() as connection:
+            self._queue(connection, job_id, incident_id, kind, redact(document))
+
+    def defer_job(self, job_id, worker_id, delivery_attempts, delay_seconds=30, now=None):
+        if delay_seconds < 1:
+            raise ValueError('A positive delay is required')
+        now = utc_time(now)
+        with self.store.transaction() as connection:
+            row = connection.execute("""UPDATE jobs SET lease_until=%s
+                WHERE job_id=%s AND worker_id=%s AND delivery_attempts=%s
+                AND status='processing' RETURNING *""", (now + timedelta(seconds=delay_seconds), job_id, worker_id, delivery_attempts)).fetchone()
+            if row is None:
+                raise ConflictError('The job claim is no longer current')
+            return row
+
+    def operation_guard(self, resource_keys):
+        from contextlib import contextmanager
+        import psycopg
+
+        @contextmanager
+        def guard():
+            # Separate session locks cover live checks and the committed intent transaction.
+            with psycopg.connect(self.store.database_url, autocommit=True) as connection:
+                for key in sorted(set(resource_keys)):
+                    connection.execute('SELECT pg_advisory_lock(hashtextextended(%s, 0))', ('execution:' + key,))
+                try:
+                    yield
+                finally:
+                    for key in sorted(set(resource_keys), reverse=True):
+                        connection.execute('SELECT pg_advisory_unlock(hashtextextended(%s, 0))', ('execution:' + key,))
+        return guard()

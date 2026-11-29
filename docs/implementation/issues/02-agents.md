@@ -66,6 +66,7 @@ The model, provider, and price tier must remain unchanged.
 
 The local checks use sample data and HTTP provider substitutes.
 All 44 tests passed with `.venv/bin/python -m pytest -p no:cacheprovider tests -q --disable-warnings`.
+After the integration merge, all 74 combined tests passed with the same command.
 The offline smoke command also passed with a new case ID.
 These checks do not prove live Airflow or provider compatibility.
 The official STE reference and FAQ returned HTTP 403.
