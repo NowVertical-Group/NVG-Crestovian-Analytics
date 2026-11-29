@@ -1,6 +1,6 @@
 ---
 id: 01
-status: implemented
+status: closed
 blocked_by: []
 ---
 # Core state and policy
@@ -30,7 +30,7 @@ Do not implement agent modules, Airflow HTTP calls, or the dashboard in this tic
 ## Implementation result
 
 The branch `codex/mvp-core` implements the core contracts and worker commands.
-The ticket remains subject to integration review and merge.
+The integration branch `codex/agent-mvp` contains the core implementation.
 See [Core Python interfaces](../core-interfaces.md) for the public contracts.
 
 The verification used PostgreSQL in `airflow-postgres-1` on 30 November 2026.
@@ -40,6 +40,13 @@ The command `.venv/bin/pytest tests/test_worker.py tests/test_budget.py tests/te
 The checks cover event intake, prior attempt history, duplicate delivery, queue claims, restart recovery, stored plans, approval expiry, operation locks, setting scope, credential removal, and the shared model budget.
 The concurrency checks used real PostgreSQL transactions.
 The test suite also passed the existing triage checks.
+
+The integration checks passed on 30 November 2026.
+The command `UV_CACHE_DIR=/private/tmp/nvg-uv-cache uv sync` completed.
+The command `UV_CACHE_DIR=/private/tmp/nvg-uv-cache uv run pytest tests/test_worker.py tests/test_budget.py tests/test_triage.py -q` passed 40 tests.
+The tests used local PostgreSQL and separate application schemas.
+The tests removed their schemas after completion.
+The checks reported deprecation warnings for the asynchronous fixture loop scope and the Starlette test client.
 
 This ticket did not run a model provider check or an Airflow remedial write.
 The Airflow worker must check live state before event routing and operation submission.

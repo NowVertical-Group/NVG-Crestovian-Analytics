@@ -11,7 +11,7 @@ This tracker records code work.
 
 | Ticket | Prerequisites | Result |
 | --- | --- | --- |
-| [Core state and policy](issues/01-core.md) | None | Open |
+| [Core state and policy](issues/01-core.md) | None | Closed. Merged into `codex/agent-mvp`. All 40 core and triage tests passed. |
 | [Agents and evidence tools](issues/02-agents.md) | 01 | Open |
 | [Airflow events and execution](issues/03-airflow.md) | 01 | Open |
 | [Services and dashboard](issues/04-services.md) | 02, 03 | Open |
