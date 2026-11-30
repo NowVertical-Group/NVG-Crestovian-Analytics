@@ -1,7 +1,9 @@
 # MVP implementation tracker
 
 The user authorized implementation on 30 November 2026.
-Use `codex/agent-mvp` as the integration branch.
+Use `feature/pipeline-triage-agents` as the integration branch.
+Earlier ticket results name the original local branch.
+The user requested the new branch name before the first push.
 Use [the implementation brief](../wayfinder/implementation-brief.md) as the spec.
 Use [AGENTS.md](../../AGENTS.md) for file layout and code rules.
 The earlier decision tracker remains a decision record.
@@ -18,7 +20,9 @@ This tracker records code work.
 | [Dashboard](issues/04a-dashboard.md) | 01 | Closed. Merged into `codex/agent-mvp`. Sample API browser checks passed. Ticket 04 must check the service routes. |
 | [Services and dashboard](issues/04-services.md) | 02, 03, 04a | Closed. Merged into `codex/agent-mvp`. All 80 combined tests passed with PostgreSQL and external service substitutes. The actual FastAPI browser check passed with an isolated PostgreSQL schema. Live provider and recovery checks remain open. |
 | [Local deployment](issues/04c-deployment.md) | 02, 03 | Closed for configuration and image build checks. Merged into `codex/agent-mvp`. Root environment preservation, Compose syntax, and helper fixtures passed. Ticket 05 must complete full startup and live checks after ticket 04 merges. |
-| [Evaluation and local checks](issues/05-validation.md) | 04, 04c | Open |
+| [Evaluation and test guide](issues/05-validation.md) | 04, 04c | Open. The user will run live checks. |
+| [Context redaction fix](issues/06-context-fix.md) | 02b | Open |
+| [Interview decisions](issues/07-interview-decisions.md) | 04, 04c, 02b | Open |
 
 Close each ticket after its code passes the required checks and merges into the integration branch.
 Keep worktree branches separate.
