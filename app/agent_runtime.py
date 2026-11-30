@@ -120,6 +120,19 @@ class AgentSession:
     def clean(self, value):
         return sanitized(value, self.secrets)
 
+    def clean_message(self, message):
+        content = message.get('content')
+        if not isinstance(content, str):
+            return self.clean(message)
+        try:
+            document = json.loads(content)
+        except ValueError:
+            return self.clean(message)
+        # Clean JSON values before encoding so credentials cannot change field names.
+        cleaned = self.clean({key: value for key, value in message.items() if key != 'content'})
+        cleaned['content'] = json.dumps(self.clean(document), ensure_ascii=False)
+        return cleaned
+
     async def before_request(self, request):
         if self.settings.base_url.rstrip('/') != GOOGLE_ENDPOINT or str(request.url) != GOOGLE_ENDPOINT + '/chat/completions':
             raise ValueError('Unexpected provider request target')
@@ -129,7 +142,7 @@ class AgentSession:
         output_limit = body.get('max_tokens', body.get('max_completion_tokens'))
         if not isinstance(output_limit, int) or not 0 < output_limit <= self.settings.max_output_tokens:
             raise ValueError('The provider output-token limit is missing or excessive')
-        body['messages'] = self.clean(body['messages'])
+        body['messages'] = [self.clean_message(message) for message in body['messages']]
         for message in body['messages']:
             for call in message.get('tool_calls', []):
                 if call.get('id') in self.signatures:
