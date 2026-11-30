@@ -1,6 +1,6 @@
 ---
 id: 04
-status: implemented_pending_merge
+status: closed
 blocked_by: [02, 03, 04a]
 ---
 # Services and dashboard
@@ -32,8 +32,15 @@ Coordinate service commands and environment names with ticket 04c.
 
 ## Implementation check
 
-The service routes and worker are implemented.
-All 80 tests passed with PostgreSQL and external service substitutes.
-The actual-service browser check passed with an isolated PostgreSQL schema.
+The service routes and worker are merged into `codex/agent-mvp`.
+All 80 combined tests passed with PostgreSQL and external service substitutes.
+The command used the existing `.env` and the frozen lockfile.
+The background handoff test uses a distinct synthetic database password.
+This keeps local credential redaction separate from sample source names.
+The service branch browser check used the actual FastAPI application and an isolated PostgreSQL schema.
+The browser check covered known usage, unknown usage, manual save, and rejection.
+Model and Airflow checks used external service substitutes.
+JavaScript syntax, Python compilation, and whitespace checks passed.
 No live recovery was approved or executed.
+Tickets 02b and 05 control provider activation and live checks.
 See [the service interfaces](../service-interfaces.md) for the route contract and remaining checks.

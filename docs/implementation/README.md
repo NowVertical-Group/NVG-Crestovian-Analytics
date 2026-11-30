@@ -16,7 +16,7 @@ This tracker records code work.
 | [Google runtime activation](issues/02b-runtime-permission.md) | 02, explicit permission | Waiting for user permission |
 | [Airflow events and execution](issues/03-airflow.md) | 01 | Closed. Merged into `codex/agent-mvp`. All 70 tests passed with PostgreSQL. Live callback delivery and approved recovery checks remain open. |
 | [Dashboard](issues/04a-dashboard.md) | 01 | Closed. Merged into `codex/agent-mvp`. Sample API browser checks passed. Ticket 04 must check the service routes. |
-| [Services and dashboard](issues/04-services.md) | 02, 03, 04a | Open |
+| [Services and dashboard](issues/04-services.md) | 02, 03, 04a | Closed. Merged into `codex/agent-mvp`. All 80 combined tests passed with PostgreSQL and external service substitutes. The actual FastAPI browser check passed with an isolated PostgreSQL schema. Live provider and recovery checks remain open. |
 | [Local deployment](issues/04c-deployment.md) | 02, 03 | Closed for configuration and image build checks. Merged into `codex/agent-mvp`. Root environment preservation, Compose syntax, and helper fixtures passed. Ticket 05 must complete full startup and live checks after ticket 04 merges. |
 | [Evaluation and local checks](issues/05-validation.md) | 04, 04c | Open |
 
