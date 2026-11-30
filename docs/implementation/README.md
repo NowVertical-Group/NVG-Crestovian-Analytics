@@ -21,7 +21,7 @@ This tracker records code work.
 | [Services and dashboard](issues/04-services.md) | 02, 03, 04a | Closed. Merged into `codex/agent-mvp`. All 80 combined tests passed with PostgreSQL and external service substitutes. The actual FastAPI browser check passed with an isolated PostgreSQL schema. Live provider and recovery checks remain open. |
 | [Local deployment](issues/04c-deployment.md) | 02, 03 | Closed for configuration and image build checks. Merged into `codex/agent-mvp`. Root environment preservation, Compose syntax, and helper fixtures passed. Ticket 05 must complete full startup and live checks after ticket 04 merges. |
 | [Evaluation and test guide](issues/05-validation.md) | 04, 04c | Open. The user will run live checks. |
-| [Context redaction fix](issues/06-context-fix.md) | 02b | Open |
+| [Context redaction fix](issues/06-context-fix.md) | 02b | Closed. Merged into `feature/pipeline-triage-agents`. All 22 agent tests and all 89 offline tests passed with local PostgreSQL. See [the check result](results/06-context-fix.md). |
 | [Interview decisions](issues/07-interview-decisions.md) | 04, 04c, 02b | Open |
 
 Close each ticket after its code passes the required checks and merges into the integration branch.
