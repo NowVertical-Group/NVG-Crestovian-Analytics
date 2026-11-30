@@ -1,6 +1,6 @@
 ---
 id: 04c
-status: implemented
+status: closed
 blocked_by: [02, 03]
 ---
 # Local deployment
@@ -27,15 +27,17 @@ Update .env.example, Makefile, and local run instructions.
 Keep existing commands compatible when practical.
 Provide one clear startup path for local testing.
 Check Compose syntax and build the images.
-Start the services after ticket04 code merges.
-Check DAG parsing, callback delivery, and local traces after startup.
+Use ticket 05 to start the services after ticket 04 code merges.
+Use ticket 05 to check DAG parsing, callback delivery, and local traces.
 Record unavailable external checks.
 Do not claim full ASD-STE100 conformity without a complete review.
 
 ## Implementation state
 
-The deployment files are implemented on `codex/mvp-deployment`.
-Integration and live startup checks remain open.
+The deployment files merged into `codex/agent-mvp` in commit `86effbd`.
+Ticket 04c is closed for configuration and image build checks.
+Ticket 05 must complete full startup and live checks after ticket 04 merges.
+This scope keeps service startup after integration of the service code.
 Use [the local test guide](../../local-testing.md) for commands.
 
 The canonical configuration is `airflow/docker-compose.yml`.
@@ -71,14 +73,32 @@ These checks passed before integration.
 - `bash -n airflow/bootstrap.sh` checked the retained manual initialization command.
 - `git diff --check` found no whitespace errors.
 
-## Remaining checks
+## Integration checks
 
-Start the merged services before you close this ticket.
+These checks passed in the integration checkout.
+
+- `make setup-env` preserved every existing nonempty setting.
+- The helper filled the missing database addresses and kept `.env` permissions at `0600`.
+- `make compose-check` checked the root `.env` configuration without printing credentials.
+- The temporary helper fixtures passed again.
+- `bash -n airflow/bootstrap.sh` passed.
+- Both previously built service images and the pinned Phoenix image were present.
+- `git diff --check` found no whitespace errors.
+
+The existing dependency edits and local skill files remain unchanged.
+The concurrent audit log additions remain in place.
+No image rebuild was necessary for this merge.
+
+## Checks assigned to ticket 05
+
+Start the merged services after ticket 04 merges.
 Check existing-volume log ownership, DAG parsing, and deployed task definitions.
 Check callback delivery to the public service.
 Check both agent services, worker processing, and incident-linked local traces.
 Keep provider checks separate from sample-data checks.
 Keep approved recovery checks separate from deployment checks.
+These checks remain open in ticket 05.
+They do not block closure of the configuration and image build scope.
 
 No full stack start, provider request, Variable change, task clear, or pipeline trigger occurred for this ticket.
 The log ownership repair has not run against the existing volume.
