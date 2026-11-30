@@ -190,7 +190,8 @@ function planView(plan, latestVersion, activity) {
     article.append(fieldsView([["Reviewer name", approval.reviewer_name], ["Plan version", approval.version], ["Approved at", approval.approved_at], ["Expires at", approval.expires_at]]));
   }
   const latest = plan.version === latestVersion;
-  if (latest && editableStatuses.has(plan.status)) {
+  const manualReview = plan.status === "needs_review" && plan.executable === false;
+  if (latest && (editableStatuses.has(plan.status) || manualReview)) {
     const actions = node("div", undefined, "actions");
     actions.append(actionButton("Save for manual review", () => changePlan(plan, "save")));
     actions.append(actionButton("Reject plan", () => changePlan(plan, "reject"), "reject"));
@@ -222,7 +223,7 @@ function syncPlanControls() {
   for (const button of byId("plans").querySelectorAll("button[data-plan-id]")) {
     const plan = plans.find((item) => item.plan_id === button.dataset.planId && String(item.version) === button.dataset.planVersion);
     const newerVersion = plans.some((item) => item.plan_id === button.dataset.planId && item.version > Number(button.dataset.planVersion));
-    const editable = plan && editableStatuses.has(plan.status) && !newerVersion;
+    const editable = plan && (editableStatuses.has(plan.status) || (plan.status === "needs_review" && plan.executable === false)) && !newerVersion;
     button.disabled = state.busy || !editable;
     if (button.dataset.approval && editable) {
       button.disabled = button.disabled || !supportedPlan(plan) || !byId("reviewer-name").value.trim();
@@ -244,6 +245,24 @@ function renderIncident(incident) {
     fragment.append(node("h3", "Triage assessment"));
     if (incident.triage) fragment.append(rawRecord("Assessment, evidence, and uncertainty", incident.triage, true));
     else fragment.append(node("p", "No triage assessment recorded.", "muted"));
+  });
+  updateSection("usage", { calls: incident.model_calls, agents: incident.agent_usage, id: incident.incident_id }, (fragment) => {
+    fragment.append(node("h3", "Agent usage and local traces"));
+    const traceLink = node("a", "Open local Phoenix");
+    traceLink.href = "http://localhost:6006/";
+    traceLink.target = "_blank";
+    traceLink.rel = "noopener noreferrer";
+    fragment.append(traceLink, node("p", `Phoenix session ID: ${incident.incident_id}`, "identifier"));
+    const calls = list(incident.model_calls);
+    if (!calls.length) fragment.append(node("p", "No model requests recorded. Token usage is unknown.", "muted"));
+    for (const call of calls) {
+      const usage = call.usage ?? {};
+      const count = (value) => Number.isInteger(value) && value >= 0 ? value : "Unknown";
+      fragment.append(fieldsView([["Agent", call.agent], ["Request status", call.status], ["Input tokens", count(usage.prompt_tokens)], ["Output tokens", count(usage.completion_tokens)], ["Total tokens", count(usage.total_tokens)], ["Actual cost", call.actual_cost ?? "Unknown"], ["Reserved maximum cost", call.maximum_cost]]));
+    }
+    for (const [agent, usage] of Object.entries(incident.agent_usage ?? {})) {
+      fragment.append(fieldsView([["Agent", agent], ["Model requests", usage?.model_requests ?? "Unknown"], ["Tool calls", usage?.tool_calls ?? "Unknown"]]));
+    }
   });
   const plans = list(incident.plans);
   const activity = list(incident.activity);

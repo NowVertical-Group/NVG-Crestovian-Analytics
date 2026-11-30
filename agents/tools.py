@@ -2,15 +2,16 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal
-from urllib.parse import urlsplit
 from uuid import uuid4
 
 import httpx
 from llama_index.core.tools import FunctionTool
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.history import history_evidence
+from app.service import resolver_url
 from app.observability import observation, record_output
-from app.triage import catalog_entry, run_history
+from app.triage import catalog_entry
 from app.worker import BudgetExceeded
 
 
@@ -53,8 +54,7 @@ class EvidenceTools:
                 data = catalog_entry(session.event.pipeline_id)
                 document = {'source': 'mock_data/pipeline_catalog.json', 'data': data, 'available': data is not None}
             elif kind == 'history':
-                data = run_history(session.event.pipeline_id, session.event.timestamp)
-                document = {'source': 'sample-data:mock_data/run_history.json', 'as_of': session.event.timestamp.isoformat(), 'data': data, 'available': bool(data)}
+                document = await history_evidence(session.event, session.runner.backend)
             elif kind == 'attempts':
                 attempts = session.event.attempt_history
                 data = None if attempts is None else [attempt.model_dump(mode='json') for attempt in attempts if attempt.observed_at <= session.event.timestamp]
@@ -149,13 +149,10 @@ class EvidenceTools:
         target = session.event.target
         if target is None:
             raise ValueError('An exact target is required for a resolution question')
-        base_url = session.settings.resolver_url
-        parsed = urlsplit(base_url or '')
-        if parsed.scheme != 'http' or parsed.hostname not in {'localhost', '127.0.0.1', '::1', 'resolver'} or parsed.port != 8001 or parsed.path not in {'', '/'} or parsed.username or parsed.password or parsed.query or parsed.fragment:
-            raise ValueError('The resolution service must use the local private resolver endpoint')
+        base_url = resolver_url(session.settings.resolver_url)
         payload = session.clean({'dag_id': target.dag_id, 'task_id': target.task_id, 'target': target.model_dump(), 'pipeline_id': session.event.pipeline_id, 'pipeline_type': session.event.pipeline_type, 'incident_id': session.incident_id, 'question': question, 'attempt_history': None if session.event.attempt_history is None else [attempt.model_dump(mode='json') for attempt in session.event.attempt_history]})
         with observation('resolution.question', 'TOOL', session.incident_id, session.agent, {'kind': kind, 'request': payload}, session.secrets) as span:
-            async with httpx.AsyncClient(transport=session.runner.resolver_transport, timeout=60, follow_redirects=False) as client:
+            async with httpx.AsyncClient(transport=session.runner.resolver_transport, timeout=125, follow_redirects=False) as client:
                 response = await client.post(base_url.rstrip('/') + '/resolve', json=payload)
                 response.raise_for_status()
                 document = response.json()

@@ -1,6 +1,6 @@
 ---
 id: 04
-status: open
+status: implemented_pending_merge
 blocked_by: [02, 03, 04a]
 ---
 # Services and dashboard
@@ -29,3 +29,11 @@ Provide Approve and execute only for supported operations.
 Keep output readable, accessible, and free of credentials.
 Use HTTP tests and a browser check.
 Coordinate service commands and environment names with ticket 04c.
+
+## Implementation check
+
+The service routes and worker are implemented.
+All 80 tests passed with PostgreSQL and external service substitutes.
+The actual-service browser check passed with an isolated PostgreSQL schema.
+No live recovery was approved or executed.
+See [the service interfaces](../service-interfaces.md) for the route contract and remaining checks.

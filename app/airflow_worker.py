@@ -8,10 +8,11 @@ from app.recovery import RecoveryExecutor
 
 
 class AirflowWorker:
-    def __init__(self, worker, adapter, investigator=None):
+    def __init__(self, worker, adapter, investigator=None, lease_seconds=180):
         self.worker = worker
         self.adapter = adapter
         self.investigator = investigator
+        self.lease_seconds = lease_seconds
         self.executor = RecoveryExecutor(worker, adapter)
 
     def _route(self, event, incident_id):
@@ -57,7 +58,7 @@ class AirflowWorker:
             self.worker.queue_job('investigate:' + incident_id, incident_id, 'investigate', {})
         return self.worker.update_incident(incident_id, status, reason=reason)
 
-    def _event(self, incident, event_id=None):
+    def incident_event(self, incident, event_id=None):
         events = incident['events']
         if event_id:
             events = [event for event in events if event['event_id'] == event_id]
@@ -76,7 +77,7 @@ class AirflowWorker:
         return event
 
     def run_once(self, worker_id):
-        job = self.worker.claim_job(worker_id)
+        job = self.worker.claim_job(worker_id, lease_seconds=self.lease_seconds)
         if job is None:
             return None
         deferred = False
@@ -90,8 +91,8 @@ class AirflowWorker:
                 deferred = result['status'] == 'verifying'
             elif kind in {'check_event', 'investigate'}:
                 incident = self.worker.get_incident(job['incident_id'])
-                event = self._event(incident, document.get('event_id'))
-                current = self._event(incident)
+                event = self.incident_event(incident, document.get('event_id'))
+                current = self.incident_event(incident)
                 if event.target and current.target and event.target.observed_try_number < current.target.observed_try_number:
                     self.worker.finish_job(job['job_id'], worker_id, job['delivery_attempts'])
                     return incident

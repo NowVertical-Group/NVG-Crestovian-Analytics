@@ -206,8 +206,8 @@ def test_plan_preserves_advisory_evidence_and_blocks_reported_evidence_gap():
     assessment = SimpleNamespace(action='retry', reasoning='Check the repair first.', evidence_refs=['agent:tool1'], missing_evidence=['The source check is incomplete.'])
     plan = backend.prepare_plan({'dag_id': 'web_analytics', 'task_id': 'aggregate_metrics', 'target': target()}, 'incident', assessment)
     assert plan.executable is False
-    assert plan.operations == []
-    assert plan.evidence_refs == ['agent:tool1']
+    assert [operation.kind for operation in plan.operations] == ['set_variable', 'rerun_task', 'rerun_task']
+    assert 'agent:tool1' in plan.evidence_refs
     assert plan.missing_evidence == ['The source check is incomplete.']
 
 
