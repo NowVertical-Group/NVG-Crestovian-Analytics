@@ -66,6 +66,39 @@ async def test_native_tool_result_reaches_typed_final_and_each_request_is_reserv
 
 
 @pytest.mark.asyncio
+async def test_json_context_preserves_target_keys_and_removes_credentials_on_the_wire(worker, monkeypatch):
+    from app.models import ActionTarget
+    monkeypatch.setenv('LOCAL_DATABASE_PASSWORD', 'airflow')
+    target = ActionTarget(airflow_instance='local', dag_id='crm_sync', run_id='selected-run', task_id='extract_from_salesforce', observed_try_number=2)
+    requests = []
+
+    def provider(request):
+        wire_body = b''.join(request.stream)
+        assert wire_body == request.content
+        body = json.loads(wire_body)
+        requests.append(body)
+        if len(requests) == 1:
+            return completion(body, [('read_evidence', {'kind': 'catalog'})], content='Credential echo: airflow sample-key')
+        assistant = next(message for message in body['messages'] if message['role'] == 'assistant')
+        assert assistant['content'] == 'Credential echo: [REDACTED] [REDACTED]'
+        evidence = json.loads(body['messages'][-1]['content'])
+        return completion(body, [('record_assessment', {'action': 'retry', 'reasoning': 'The source timed out.', 'confidence': 'medium', 'evidence_refs': [evidence['reference']], 'missing_evidence': []})])
+
+    runner = AgentRunner(worker, transport=httpx.MockTransport(provider), settings=ModelSettings(api_key='sample-key'))
+    metadata = {'airflow_instance': 'local', 'connection_password': 'airflow', 'note': 'airflow sample-key', 'thinking': 'private thought'}
+    decision = await runner.triage(event(target=target, metadata=metadata), 'structured-context')
+    for body in requests:
+        context = json.loads(next(message['content'] for message in body['messages'] if message['role'] == 'user'))
+        assert context['target']['airflow_instance'] == 'local'
+        assert context['metadata']['airflow_instance'] == 'local'
+        assert context['metadata']['connection_password'] == '[REDACTED]'
+        assert context['metadata']['note'] == '[REDACTED] [REDACTED]'
+        assert context['metadata']['thinking'] == '[REDACTED_PRIVATE]'
+    assert decision.action == 'retry', decision.reasoning
+    assert len(requests) == 2
+
+
+@pytest.mark.asyncio
 async def test_unavailable_provider_keeps_unknown_usage_and_request_limit_survives_reruns(worker):
     requests = []
     def provider(request):

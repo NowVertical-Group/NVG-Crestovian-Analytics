@@ -1,6 +1,6 @@
 ---
 id: 07
-status: open
+status: closed
 blocked_by: [04, 04c, 02b]
 ---
 # Interview decisions
@@ -14,3 +14,9 @@ Distinguish implemented behavior, offline checks, unavailable live model checks,
 Do not claim GitHub history or stream replay is implemented.
 Leave SUBMISSION.md unchanged.
 Use short STE sentences and the unslop skill.
+
+## Result
+
+Merged into `feature/pipeline-triage-agents`.
+All 51 relative file references in the guide resolve to existing files.
+See [the check result](../results/07-interview-decisions.md).
