@@ -41,7 +41,7 @@ def triage_event(event, *, runner=None, incident_id=None):
         settings = Settings.from_env()
         store = Store(settings.database_url, settings.database_schema)
         store.initialize()
-        worker = Worker(store)
+        worker = Worker(store, settings.daily_budget)
         incident = worker.intake_event(event)
         incident_id = incident['incident_id']
         runner = AgentRunner(worker)

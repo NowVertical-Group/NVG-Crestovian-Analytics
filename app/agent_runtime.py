@@ -1,25 +1,21 @@
 import asyncio
 import json
-import os
-from dataclasses import dataclass, field
+import logging
 from datetime import datetime, timezone
 from decimal import Decimal, ROUND_UP
 from typing import Literal
 from uuid import uuid4
 
 import httpx
-from llama_index.llms.openai_like import OpenAILike
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.history import history_evidence
 from app.models import PipelineEvent, RecoveryPlan, ResolveRequest, TriageDecision
+from app.llm_client import ModelSettings, create_llm, reported_cost, request_options
 from app.observability import observation, record_output, sanitized, start_model_span
 from app.policy import get_policy
 from app.triage import catalog_entry, pipeline_for_dag
 from app.worker import BudgetExceeded
-
-
-GOOGLE_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/openai'
 
 
 class AgentAssessment(BaseModel):
@@ -30,57 +26,6 @@ class AgentAssessment(BaseModel):
     cause: str | None = Field(default=None, max_length=1000)
     evidence_refs: list[str] = Field(min_length=1, max_length=32)
     missing_evidence: list[str] = Field(max_length=32)
-
-
-@dataclass(frozen=True)
-class ModelSettings:
-    api_key: str = field(default='', repr=False)
-    base_url: str = GOOGLE_ENDPOINT
-    model: str = 'gemma-4-31b-it'
-    max_output_tokens: int = 2048
-    max_input_bytes: int = 24000
-    model_limit: int = 4
-    tool_limit: int = 8
-    timeout: int = 120
-    input_price: Decimal | None = None
-    output_price: Decimal | None = None
-    price_source: str | None = None
-    resolver_url: str | None = None
-
-    def __post_init__(self):
-        if not 1 <= self.max_output_tokens <= 2048 or not 1 <= self.max_input_bytes <= 24000:
-            raise ValueError('Model input and output limits exceed the approved bounds')
-        if not 1 <= self.model_limit <= 4 or not 1 <= self.tool_limit <= 8 or not 1 <= self.timeout <= 120:
-            raise ValueError('Investigation limits exceed the approved bounds')
-
-    @classmethod
-    def from_env(cls):
-        input_price = os.getenv('LLM_INPUT_PRICE_PER_MILLION')
-        output_price = os.getenv('LLM_OUTPUT_PRICE_PER_MILLION')
-        return cls(
-            api_key=os.getenv('LLM_API_KEY', ''),
-            base_url=os.getenv('LLM_BASE_URL', cls.base_url),
-            model=os.getenv('LLM_MODEL', cls.model),
-            model_limit=int(os.getenv('MODEL_REQUEST_LIMIT', '4')),
-            tool_limit=int(os.getenv('TOOL_CALL_LIMIT', '8')),
-            timeout=int(os.getenv('INVESTIGATION_TIMEOUT', '120')),
-            input_price=Decimal(input_price) if input_price is not None else None,
-            output_price=Decimal(output_price) if output_price is not None else None,
-            price_source=os.getenv('LLM_PRICE_SOURCE'),
-            resolver_url=os.getenv('RESOLUTION_SERVICE_URL'),
-        )
-
-    def prices(self):
-        if self.base_url.rstrip('/') != GOOGLE_ENDPOINT:
-            raise BudgetExceeded('This MVP permits only the configured Google provider endpoint')
-        if self.model == 'gemma-4-31b-it':
-            return Decimal('0'), Decimal('0'), 'https://aistudio.google.com/docs/pricing#gemma-4'
-        if self.price_source and self.input_price is not None and self.output_price is not None:
-            for amount in (self.input_price, self.output_price):
-                if not amount.is_finite() or amount < 0:
-                    raise BudgetExceeded('Model pricing is invalid')
-            return self.input_price, self.output_price, self.price_source
-        raise BudgetExceeded('Model pricing is missing for the configured provider and model')
 
 
 class AgentSession:
@@ -134,9 +79,11 @@ class AgentSession:
         return cleaned
 
     async def before_request(self, request):
-        if self.settings.base_url.rstrip('/') != GOOGLE_ENDPOINT or str(request.url) != GOOGLE_ENDPOINT + '/chat/completions':
+        expected_url = self.settings.base_url.rstrip('/') + '/chat/completions'
+        if str(request.url) != expected_url:
             raise ValueError('Unexpected provider request target')
         body = json.loads(request.content)
+        body.update(request_options(self.settings))
         if body.get('model') != self.settings.model or body.get('stream') is True:
             raise ValueError('Unexpected model or streaming request')
         output_limit = body.get('max_tokens', body.get('max_completion_tokens'))
@@ -201,6 +148,7 @@ class AgentSession:
         record = {'http_status': response.status_code, 'model': self.settings.model, 'provider': self.settings.base_url, 'price_source': price_source}
         actual_cost = None
         if isinstance(usage, dict):
+            actual_cost = reported_cost(self.settings, usage)
             for name, value in usage.items():
                 if name not in record:
                     record[name] = value
@@ -211,8 +159,9 @@ class AgentSession:
                 record['unexplained_tokens'] = max(0, total - prompt - output)
                 billable_output = max(output, total - prompt)
                 record['conservative_output_tokens'] = billable_output
-                actual_cost = (Decimal(prompt) * price_in + Decimal(billable_output) * price_out) / Decimal(1000000)
-                actual_cost = actual_cost.quantize(Decimal('0.00000001'), rounding=ROUND_UP)
+                if actual_cost is None:
+                    actual_cost = (Decimal(prompt) * price_in + Decimal(billable_output) * price_out) / Decimal(1000000)
+                    actual_cost = actual_cost.quantize(Decimal('0.00000001'), rounding=ROUND_UP)
         self.worker.settle_model_call(call_id, actual_cost, self.clean(record))
         self.activity('agent_model_completed', call_id=call_id, usage=record)
         span = self.pending_spans.pop(call_id)
@@ -254,20 +203,39 @@ class AgentRunner:
     async def triage(self, event, incident_id, background=False):
         event = PipelineEvent.model_validate(event)
         base = dict(event_id=event.event_id, incident_id=incident_id, target=event.target)
+        assessment = await self._run(event, incident_id, 'triage', background)
         if catalog_entry(event.pipeline_id) is None:
-            return TriageDecision(**base, action='escalate', reasoning='Unknown pipeline', missing_evidence=['catalog policy'])
+            assessment = assessment.model_copy(update={
+                'action': 'escalate',
+                'reasoning': 'Unknown pipeline. ' + assessment.reasoning,
+                'missing_evidence': list(dict.fromkeys(assessment.missing_evidence + ['catalog policy'])),
+            })
+            return TriageDecision(**base, **assessment.model_dump())
         policy = get_policy(event.pipeline_type)
         if policy is None:
-            return TriageDecision(**base, action='escalate', reasoning='Unknown pipeline type')
+            assessment = assessment.model_copy(update={
+                'action': 'escalate',
+                'reasoning': 'Unknown pipeline type. ' + assessment.reasoning,
+                'missing_evidence': list(dict.fromkeys(assessment.missing_evidence + ['pipeline type policy'])),
+            })
+            return TriageDecision(**base, **assessment.model_dump())
         reason = policy.urgent_reason(event)
         if reason:
-            return TriageDecision(**base, action='escalate', reasoning=reason)
+            assessment = assessment.model_copy(update={
+                'action': 'escalate',
+                'reasoning': reason + ' Model assessment: ' + assessment.reasoning,
+            })
+            return TriageDecision(**base, **assessment.model_dump())
         history = await history_evidence(event, self.backend)
         rule = policy.assessment_rule(event, catalog_entry(event.pipeline_id), history['data'], live=event.target is not None)
         live_web = event.target is not None and event.pipeline_id == 'pl_web_analytics'
         if rule and not live_web:
-            return TriageDecision(**base, action=rule[0], reasoning=rule[1], confidence='high', evidence_refs=['catalog:' + event.pipeline_id])
-        assessment = await self._run(event, incident_id, 'triage', background)
+            assessment = assessment.model_copy(update={
+                'action': rule[0],
+                'reasoning': rule[1] + ' Model assessment: ' + assessment.reasoning,
+                'confidence': 'high',
+                'evidence_refs': list(dict.fromkeys(assessment.evidence_refs + ['catalog:' + event.pipeline_id])),
+            })
         if live_web:
             self.worker.record_activity(incident_id, {'kind': 'policy_history', 'evidence': history})
             if rule:
@@ -285,7 +253,7 @@ class AgentRunner:
             limits = session.step()
             remaining = self.settings.timeout - (datetime.now(timezone.utc) - limits['started_at']).total_seconds()
             async with httpx.AsyncClient(transport=self.transport, event_hooks={'request': [session.before_request], 'response': [session.after_response]}, timeout=min(45, remaining), follow_redirects=False) as client:
-                llm = OpenAILike(model=self.settings.model, api_base=self.settings.base_url, api_key=self.settings.api_key, is_chat_model=True, is_function_calling_model=True, context_window=self.settings.max_input_bytes + self.settings.max_output_tokens, max_tokens=self.settings.max_output_tokens, max_retries=0, timeout=min(45, remaining), temperature=0, async_http_client=client)
+                llm = create_llm(self.settings, client, min(45, remaining))
                 tools = EvidenceTools(session).build(background=background)
                 build = build_triage_agent if agent == 'triage' else build_resolve_agent
                 function_agent = build(llm, tools, remaining)
@@ -299,6 +267,21 @@ class AgentRunner:
                     return assessment
         except Exception as error:
             reason = str(error) if isinstance(error, BudgetExceeded) else type(error).__name__
+            response = getattr(error, 'response', None)
+            if response is not None:
+                try:
+                    provider_detail = response.json()
+                except ValueError:
+                    provider_detail = response.text[:1000]
+                detail = json.dumps(session.clean(provider_detail), ensure_ascii=False)[:1000]
+                reason = 'HTTP ' + str(response.status_code) + ': ' + detail
+            logging.getLogger(__name__).error(
+                'Agent run failed agent=%s incident_id=%s error_type=%s detail=%s',
+                agent,
+                incident_id,
+                type(error).__name__,
+                session.clean(reason)[:1200],
+            )
             references = list(session.evidence)
             return AgentAssessment(action='escalate', reasoning='Investigation stopped: ' + reason, confidence='low', evidence_refs=references or ['event:' + event.event_id], missing_evidence=['validated agent assessment'])
         finally:

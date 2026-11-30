@@ -26,9 +26,9 @@ async def test_default_transport_runs_bounded_redacted_requests_with_a_persisten
     requests = []
 
     async def provider(transport, request):
-        assert str(request.url) == 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions'
+        assert str(request.url) == 'https://openrouter.ai/api/v1/chat/completions'
         body = json.loads(request.content)
-        assert body['model'] == 'gemma-4-31b-it'
+        assert body['model'] == 'deepseek/deepseek-v4.1-flash-1017'
         assert body['max_tokens'] == 2048
         assert len(request.content) <= 24000
         assert 'sample-key' not in request.content.decode()
@@ -49,10 +49,10 @@ async def test_default_transport_runs_bounded_redacted_requests_with_a_persisten
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize('settings, reason', [
-    (ModelSettings(api_key='sample-key', base_url='https://example.invalid/v1'), 'configured Google provider endpoint'),
+    (ModelSettings(api_key='sample-key', base_url='https://example.invalid/v1'), 'pricing is missing'),
     (ModelSettings(api_key='sample-key', model='unpriced-model'), 'pricing is missing'),
 ])
-async def test_unapproved_destination_or_unknown_price_stops_before_transmission(worker, monkeypatch, settings, reason):
+async def test_unpriced_destination_or_unknown_price_stops_before_transmission(worker, monkeypatch, settings, reason):
     requests = []
 
     async def provider(transport, request):
@@ -67,6 +67,24 @@ async def test_unapproved_destination_or_unknown_price_stops_before_transmission
     assert decision.action == 'escalate'
     assert requests == []
     assert worker.model_calls(incident_id, 'triage') == []
+
+
+def test_settings_read_generic_provider_configuration(monkeypatch):
+    monkeypatch.delenv('LLM_BASE_URL', raising=False)
+    monkeypatch.delenv('LLM_MODEL', raising=False)
+    monkeypatch.setenv('LLM_API_KEY', 'provider-key')
+    settings = ModelSettings.from_env()
+    assert settings.api_key == 'provider-key'
+    assert settings.base_url == 'https://openrouter.ai/api/v1'
+    assert settings.model == 'deepseek/deepseek-v4.1-flash-1017'
+
+
+def test_settings_read_configured_google_endpoint_and_model(monkeypatch):
+    monkeypatch.setenv('LLM_BASE_URL', 'https://generativelanguage.googleapis.com/v1beta/openai')
+    monkeypatch.setenv('LLM_MODEL', 'gemma-4-31b-it')
+    settings = ModelSettings.from_env()
+    assert settings.base_url == 'https://generativelanguage.googleapis.com/v1beta/openai'
+    assert settings.model == 'gemma-4-31b-it'
 
 
 @pytest.mark.asyncio

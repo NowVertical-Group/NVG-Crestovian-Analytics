@@ -1,10 +1,38 @@
 # Check the running system
 
-Start the stack with [the local test guide](local-testing.md).
+Start the stack with `make run` from the repository root.
+For an existing stack, first follow [Preserve an existing stack](local-testing.md#preserve-an-existing-stack).
+Wait for `make run` to finish before you start these checks.
+Use [the local test guide](local-testing.md) for setup and startup checks.
 Use [the code map](code-map.md) to find each implementation file.
 These steps require a running stack.
 The user performs these steps.
 Ticket 05 did not start the stack or perform these checks.
+
+## Prepare the terminal
+
+Run these commands from the repository root.
+
+Check that the public service is ready.
+
+```sh
+curl --fail http://127.0.0.1:8000/ready
+```
+
+List the running services.
+
+```sh
+docker compose --env-file .env -f airflow/docker-compose.yml ps
+```
+
+Follow the logs during a callback or recovery check.
+
+```sh
+docker compose --env-file .env -f airflow/docker-compose.yml logs --follow airflow-scheduler triage worker
+```
+
+Stop log following with Ctrl+C.
+This does not stop the services.
 
 ## Check readiness and API access
 
@@ -45,9 +73,13 @@ Use this sample body.
 Expect `action=escalate` with a corruption reason.
 Open `GET /incidents/{incident_id}` with the returned ID.
 Confirm that the triage result is stored.
-Confirm that `model_calls`, `plans`, and `operations` are empty.
-This check uses a synthetic event and a deterministic policy.
-It does not check live evidence or the model.
+Check `model_calls` for the triage request and its `requested_at` value.
+Check the call status and provider HTTP status.
+Treat a provider error as a failed model call, even when the API returns an escalation.
+Confirm that `plans` and `operations` are empty.
+This check uses a synthetic event.
+The Python policy can override the model assessment.
+The request does not read live evidence.
 A direct `/triage` request does not queue background investigation or resolution.
 
 ## Check callback capture and investigation
@@ -64,6 +96,11 @@ Obtain separate authorization before you create a new test failure.
 7. Confirm that a routine native retry does not request a model assessment.
 8. For an exhausted failure, inspect the queued investigation and its result.
 9. For a configuration or schema question, inspect the triage tool call to the private resolver.
+
+Use the log command in **Prepare the terminal** while you inspect the event.
+Check for callback delivery warnings if the event does not appear.
+The callback catches delivery errors so they do not replace the task's failure or retry result.
+Do not use `make airflow-bootstrap` to create a failure on an existing stack.
 
 Urgent policy can escalate before native retries finish.
 Escalation does not cancel Airflow's native retry.
@@ -191,6 +228,9 @@ Use [the table guide](code-map.md#postgresql-tables) to inspect the incident.
 Compare `plans`, `approvals`, and `operations` with the API response.
 Inspect `jobs` for worker leases and repeated delivery.
 Inspect `model_calls` and `budget_days` for reservations and actual usage.
+A `requested_at` value records when the application reserved the provider request.
+Existing model call rows keep a null value because their exact request time was not stored.
+Use the provider HTTP status to check whether the call succeeded.
 A missing usage value is unknown.
 It is not zero token use.
 

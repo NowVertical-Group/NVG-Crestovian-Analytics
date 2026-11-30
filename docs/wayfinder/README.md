@@ -2,6 +2,7 @@
 
 This directory contains the local Markdown tracker for the agent design.
 Start with [Agent design for triage and resolution](issues/agent-design-map.md).
+Use [Improve agent context and investigation](issues/agent-investigation-map.md) for the current context and investigation design.
 
 ## Wayfinding operations
 

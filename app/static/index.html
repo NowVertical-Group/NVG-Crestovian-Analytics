@@ -18,12 +18,18 @@
         <label for="reviewer-name">Reviewer name</label>
         <input id="reviewer-name" name="reviewer_name" maxlength="120" autocomplete="name" aria-describedby="reviewer-help" placeholder="Enter your name">
         <p id="reviewer-help">Used for future approvals. This name is an audit label, not a verified identity.</p>
+        <label for="poll-interval">Dashboard refresh interval (seconds)</label>
+        <input id="poll-interval" type="number" min="2" max="3600" step="1">
+        <p>Applies in this browser. The server default is DASHBOARD_POLL_INTERVAL_MS.</p>
+        <label for="daily-budget">Shared daily model budget (USD)</label>
+        <input id="daily-budget" type="text" readonly aria-describedby="budget-help">
+        <p id="budget-help">Set DAILY_MODEL_BUDGET_USD on the server to change this limit.</p>
         <p id="settings-status" role="status"></p>
       </div>
     </details>
   </header>
   <section class="overview" aria-label="Connection and model budget">
-    <div class="connection"><span id="connection-status">Connecting</span><span id="last-updated" class="muted">Refresh every 2 seconds</span></div>
+    <div class="connection"><span id="connection-status">Connecting</span><span id="last-updated" class="muted">Loading refresh setting</span></div>
     <p id="budget">UTC model budget unavailable</p>
     <button id="refresh" type="button">Refresh now</button>
   </section>

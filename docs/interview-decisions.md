@@ -175,6 +175,8 @@ It does not prove the deployed source version.
 GitHub history remains optional and disabled in this checkpoint.
 Local Phoenix traces link both agents and their tools through the incident ID.
 Manual spans use redacted data instead of an automatic raw-body exporter.
+The user limited Phoenix traces to agent investigations, evidence tools, and model requests on 30 November 2026.
+Both HTTP services disable FastAPI request spans so health checks and dashboard requests do not enter Phoenix.
 Provider keys and Airflow credentials remain outside model context, stored evidence, and dashboard data.
 The trade-off is incomplete older logs and a need for targeted follow-up reads.
 See [tools](../agents/tools.py), [redaction](../app/redaction.py), and [trace configuration](../app/observability.py).

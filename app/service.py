@@ -12,6 +12,7 @@ from app.airflow import AirflowAdapter, AirflowEvidenceError
 from app.airflow_worker import AirflowWorker
 from app.config import Settings
 from app.models import ActionTarget, TriageDecision
+from app.observability import configure_tracing
 from app.redaction import redact
 from app.store import Store
 from app.worker import ConflictError, Worker
@@ -57,17 +58,18 @@ def service_app(title, *, worker=None, adapter=None, runner=None):
     settings = Settings.from_env()
     owned_adapter = adapter is None
     adapter = adapter or AirflowAdapter()
-    worker = worker or Worker(Store(settings.database_url, settings.database_schema))
+    worker = worker or Worker(Store(settings.database_url, settings.database_schema), settings.daily_budget)
     runner = runner or AgentRunner(worker, adapter)
 
     @asynccontextmanager
     async def lifespan(app):
+        configure_tracing()
         worker.store.initialize()
         yield
         if owned_adapter:
             adapter.client.close()
 
-    app = FastAPI(title=title, lifespan=lifespan)
+    app = FastAPI(title=title, lifespan=lifespan, telemetry={'tracing': False})
     app.state.worker = worker
     app.state.adapter = adapter
     app.state.runner = runner

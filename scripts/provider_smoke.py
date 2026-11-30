@@ -6,6 +6,7 @@ import importlib.metadata
 import json
 import os
 from datetime import datetime, timezone
+from decimal import Decimal
 
 import httpx
 from dotenv import dotenv_values
@@ -33,8 +34,19 @@ def offline_provider(request):
 
 async def run(args):
     config = dotenv_values(args.env_file) if args.env_file else os.environ
-    settings = ModelSettings(api_key=config.get('LLM_API_KEY', 'offline-check'), base_url=config.get('LLM_BASE_URL', ModelSettings.base_url), model=config.get('LLM_MODEL', ModelSettings.model), model_limit=args.max_requests)
-    store = Store(os.getenv('DATABASE_URL', 'postgresql://airflow:airflow@localhost:5432/airflow'), schema='provider_smoke')
+    input_price = config.get('LLM_INPUT_PRICE_PER_MILLION')
+    output_price = config.get('LLM_OUTPUT_PRICE_PER_MILLION')
+    settings = ModelSettings(
+        api_key=config.get('LLM_API_KEY', 'offline-check'),
+        base_url=config.get('LLM_BASE_URL') or ModelSettings.base_url,
+        model=config.get('LLM_MODEL') or ModelSettings.model,
+        model_limit=args.max_requests,
+        input_price=Decimal(input_price) if input_price else None,
+        output_price=Decimal(output_price) if output_price else None,
+        price_source=config.get('LLM_PRICE_SOURCE') or None,
+    )
+    database_url = config.get('DATABASE_URL') or 'postgresql://airflow:airflow@localhost:5432/airflow'
+    store = Store(database_url, schema='provider_smoke')
     store.initialize()
     worker = Worker(store)
     event = PipelineEvent(event_id='provider-smoke:' + args.case_id, pipeline_id='pl_crm_sync', pipeline_type='batch_etl', timestamp=datetime(2026, 11, 30, tzinfo=timezone.utc), status='failed', error_code='SYNTHETIC_PROVIDER_CHECK', error_message='This synthetic event checks the catalog evidence tool and typed assessment. No real incident data is supplied.')

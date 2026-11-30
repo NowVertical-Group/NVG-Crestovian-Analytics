@@ -46,3 +46,24 @@ The final offline evaluation passed nine policy cases and eight operational stag
 The report lists 32 unsupported cases.
 The user will perform the live checks.
 `SUBMISSION.md` remains deferred.
+
+## Manual run update
+
+The user checked service readiness, Swagger, the dashboard, Airflow, and PostgreSQL.
+A later stack run showed 12 of 12 services healthy.
+The first run had a resolver schema initialization error.
+The chat does not confirm that the later run used the advisory-lock change.
+
+The user sent `POST /triage` and inspected `model_calls`.
+The provider returned HTTP 503 because of high demand.
+The user has not seen a successful model assessment or a Phoenix trace.
+The callback parser now ignores PostgreSQL's later `HINT:` label.
+Two focused callback tests passed.
+
+After this ticket closed, the app changed to call the model before policy overrides.
+The app also added provider error logs, Phoenix startup configuration, and `requested_at`.
+The four-file focused test run passed 36 tests.
+The app containers and live database were not rebuilt after these changes.
+Live model, trace, callback, and recovery checks remain open.
+The missing `web_analytics_user_column` variable also remains open.
+The dashboard poll interval and shared model budget settings also need a live check.

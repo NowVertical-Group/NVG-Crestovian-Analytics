@@ -57,7 +57,7 @@ The provider smoke command uses `provider_smoke`.
 | `operations` | Exact operation target, durable intent, status, and result. |
 | `resource_locks` | The operation that owns a task or setting. |
 | `budget_days` | Committed model reservations for each UTC day. |
-| `model_calls` | Provider request reservation, usage, cost, and response status. |
+| `model_calls` | Reservation time, usage, cost, and provider HTTP status. |
 | `agent_limits` | Request count, evidence count, and investigation start time. |
 
 Use read-only queries for manual inspection.

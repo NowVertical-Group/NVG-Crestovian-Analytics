@@ -37,6 +37,7 @@ logs:
 
 compose-check:
 	$(COMPOSE) config --quiet
+	$(COMPOSE) ps
 
 airflow-up: run
 

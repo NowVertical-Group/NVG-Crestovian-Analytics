@@ -3,6 +3,9 @@
 const byId = (id) => document.getElementById(id);
 const state = { selectedId: null, incident: null, loading: false, busy: false, detailKey: 0 };
 const reviewerStorageKey = "pipeline.reviewer_name";
+const pollStorageKey = "pipeline.poll_interval_ms";
+let pollIntervalMs = 2000;
+let refreshTimer;
 const editableStatuses = new Set(["pending_approval", "saved"]);
 const targetFields = [
   ["airflow_instance", "Airflow instance"], ["dag_id", "DAG"], ["run_id", "Run"],
@@ -258,7 +261,7 @@ function renderIncident(incident) {
     for (const call of calls) {
       const usage = call.usage ?? {};
       const count = (value) => Number.isInteger(value) && value >= 0 ? value : "Unknown";
-      fragment.append(fieldsView([["Agent", call.agent], ["Request status", call.status], ["Input tokens", count(usage.prompt_tokens)], ["Output tokens", count(usage.completion_tokens)], ["Total tokens", count(usage.total_tokens)], ["Actual cost", call.actual_cost ?? "Unknown"], ["Reserved maximum cost", call.maximum_cost]]));
+      fragment.append(fieldsView([["Agent", call.agent], ["Requested at", call.requested_at ?? "Unknown"], ["Request status", call.status], ["Input tokens", count(usage.prompt_tokens)], ["Output tokens", count(usage.completion_tokens)], ["Total tokens", count(usage.total_tokens)], ["Actual cost", call.actual_cost ?? "Unknown"], ["Reserved maximum cost", call.maximum_cost]]));
     }
     for (const [agent, usage] of Object.entries(incident.agent_usage ?? {})) {
       fragment.append(fieldsView([["Agent", agent], ["Model requests", usage?.model_requests ?? "Unknown"], ["Tool calls", usage?.tool_calls ?? "Unknown"]]));
@@ -370,7 +373,7 @@ async function refresh() {
     }
     notice("error", errors.join("\n"));
     byId("connection-status").textContent = errors.length ? "Refresh failed. Retry with Refresh now." : "Connected";
-    if (!errors.length) byId("last-updated").textContent = `Updated ${new Date().toLocaleTimeString()} · Refresh every 2 seconds`;
+    if (!errors.length) byId("last-updated").textContent = `Updated ${new Date().toLocaleTimeString()} · Refresh every ${pollIntervalMs / 1000} seconds`;
   } finally {
     state.loading = false;
   }
@@ -444,10 +447,31 @@ byId("reviewer-name").addEventListener("input", (event) => {
   }
   syncPlanControls();
 });
+function setPollInterval(value) {
+  const seconds = Number(value);
+  if (!Number.isInteger(seconds) || seconds < 2 || seconds > 3600) return;
+  pollIntervalMs = seconds * 1000;
+  localStorage.setItem(pollStorageKey, String(pollIntervalMs));
+  clearInterval(refreshTimer);
+  refreshTimer = setInterval(refresh, pollIntervalMs);
+  byId("last-updated").textContent = `Refresh every ${seconds} seconds`;
+}
+byId("poll-interval").addEventListener("change", (event) => setPollInterval(event.target.value));
 try {
   byId("reviewer-name").value = localStorage.getItem(reviewerStorageKey) ?? "";
 } catch {
   byId("settings-status").textContent = "This browser cannot read the saved name.";
 }
-refresh();
-setInterval(refresh, 2000);
+request("/dashboard-config").then((config) => {
+  byId("daily-budget").value = Number(config.daily_budget_usd).toFixed(2);
+  const savedInterval = localStorage.getItem(pollStorageKey);
+  const interval = savedInterval ? Number(savedInterval) : Number(config.poll_interval_ms);
+  pollIntervalMs = Number.isInteger(interval) && interval >= 2000 && interval <= 3600000 ? interval : 2000;
+  byId("poll-interval").value = String(pollIntervalMs / 1000);
+}).catch(() => {
+  byId("poll-interval").value = "2";
+  byId("daily-budget").value = "Unavailable";
+}).finally(() => {
+  refresh();
+  refreshTimer = setInterval(refresh, pollIntervalMs);
+});

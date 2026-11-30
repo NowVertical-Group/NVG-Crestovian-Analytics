@@ -45,7 +45,13 @@ class EvidenceTools:
     async def read_evidence(self, kind: Literal['catalog', 'logs', 'history', 'attempts', 'source', 'task_state', 'configuration', 'schema'], line_count: Literal[3, 5, 7] = 5, task_ids: list[str] | None = None, try_numbers: list[int] | None = None, cursor: int = 0) -> str:
         """Read bounded evidence for this incident. Return its reference with the data."""
         session = self.session
-        session.step('tool')
+        try:
+            session.step('tool')
+        except BudgetExceeded:
+            return json.dumps({
+                'limit_exhausted': True,
+                'instruction': 'Do not request more evidence. Use the evidence already collected and call record_assessment now.',
+            })
         query = EvidenceRead(kind=kind, line_count=line_count, task_ids=task_ids or [], try_numbers=try_numbers or [], cursor=cursor)
         if session.agent == 'triage' and kind in {'configuration', 'schema'}:
             raise ValueError('Live configuration and schema checks require the resolution agent')

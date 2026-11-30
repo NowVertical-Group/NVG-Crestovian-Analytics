@@ -39,7 +39,7 @@ def _capture_event(context, status, rows_processed=None):
         identity = [instance, ti.dag_id, ti.run_id, ti.task_id, ti.map_index, attempt, ti.state, status]
         event_id = 'airflow:' + hashlib.sha256(json.dumps(identity).encode()).hexdigest()
         exception = _safe_exception(context.get('exception'))
-        error = re.search(r'\b([A-Z][A-Z0-9_]{2,80}):', exception)
+        error = re.match(r'([A-Z][A-Z0-9_]{2,80}):', exception)
         observed_at = ti.end_date or datetime.now(timezone.utc)
         payload = {
             'event_id': event_id, 'pipeline_id': pipeline_id, 'pipeline_type': pipeline_type,

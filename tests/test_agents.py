@@ -27,13 +27,21 @@ def event(**changes):
 
 
 @pytest.mark.asyncio
-async def test_unknown_pipeline_escalates_without_a_provider_request(worker):
+async def test_unknown_pipeline_still_runs_model_and_escalates(worker):
+    requests = []
     def provider(request):
-        pytest.fail('An unknown pipeline must not reach the model')
+        body = json.loads(request.content)
+        requests.append(body)
+        if len(requests) == 1:
+            return completion(body, [('read_evidence', {'kind': 'catalog'})])
+        evidence = json.loads(body['messages'][-1]['content'])
+        return completion(body, [('record_assessment', {'action': 'retry', 'reasoning': 'The catalog entry is missing.', 'confidence': 'low', 'evidence_refs': [evidence['reference']], 'missing_evidence': [evidence['reference']]})])
     runner = AgentRunner(worker, transport=httpx.MockTransport(provider), settings=ModelSettings(api_key='sample-key'))
     decision = await runner.triage(event(pipeline_id='pl_unknown'), 'unknown-incident')
     assert decision.action == 'escalate'
     assert 'Unknown pipeline' in decision.reasoning
+    assert len(requests) == 2
+    assert len(worker.model_calls('unknown-incident', 'triage')) == 2
 
 
 @pytest.mark.asyncio
@@ -99,7 +107,7 @@ async def test_json_context_preserves_target_keys_and_removes_credentials_on_the
 
 
 @pytest.mark.asyncio
-async def test_unavailable_provider_keeps_unknown_usage_and_request_limit_survives_reruns(worker):
+async def test_unavailable_provider_logs_status_and_keeps_unknown_usage(worker, caplog):
     requests = []
     def provider(request):
         requests.append(request)
@@ -111,6 +119,8 @@ async def test_unavailable_provider_keeps_unknown_usage_and_request_limit_surviv
     assert len(requests) == 4
     assert worker.agent_usage('unavailable', 'triage')['model_requests'] == 4
     assert all(call['status'] == 'unknown' and call['usage']['http_status'] == 503 for call in worker.model_calls('unavailable'))
+    assert 'HTTP 503' in caplog.text
+    assert 'High demand' in caplog.text
 
 
 def completion(body, calls=None, content=None, usage=None):
@@ -217,12 +227,20 @@ async def test_resolution_uses_read_only_backend_and_python_plan_authority(worke
     ({'pipeline_id': 'pl_market_feed', 'pipeline_type': 'api_ingest'}, 'skip'),
     ({'pipeline_id': 'pl_report_export', 'pipeline_type': 'report_export', 'timestamp': datetime(2026, 7, 22, 6, 5, tzinfo=timezone.utc), 'rows_processed': 0, 'metadata': {'all_source_data_arrived': True}}, 'escalate'),
 ])
-async def test_catalog_policy_blocks_unsafe_assessments_before_model(worker, changes, action):
+async def test_catalog_policy_overrides_model_assessment(worker, changes, action):
+    requests = []
     def provider(request):
-        pytest.fail('A deterministic catalog rule must not spend a model request')
+        body = json.loads(request.content)
+        requests.append(body)
+        if len(requests) == 1:
+            return completion(body, [('read_evidence', {'kind': 'catalog'})])
+        evidence = json.loads(body['messages'][-1]['content'])
+        return completion(body, [('record_assessment', {'action': 'retry', 'reasoning': 'The event needs policy review.', 'confidence': 'medium', 'evidence_refs': [evidence['reference']], 'missing_evidence': []})])
     runner = AgentRunner(worker, transport=httpx.MockTransport(provider), settings=ModelSettings(api_key='sample-key'))
     decision = await runner.triage(event(**changes), 'policy')
     assert decision.action == action
+    assert len(requests) == 2
+    assert len(worker.model_calls('policy', 'triage')) == 2
 
 
 @pytest.mark.asyncio
@@ -321,22 +339,14 @@ async def test_public_triage_cannot_read_private_configuration(worker):
 
 
 @pytest.mark.asyncio
-async def test_model_span_covers_transport_failure_without_exporting_secrets(worker):
+async def test_model_span_covers_transport_failure_without_exporting_secrets(worker, span_exporter):
     import asyncio
-    from opentelemetry import trace
-    from opentelemetry.sdk.trace import TracerProvider
-    from opentelemetry.sdk.trace.export import SimpleSpanProcessor
-    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
-    exporter = InMemorySpanExporter()
-    provider = TracerProvider()
-    provider.add_span_processor(SimpleSpanProcessor(exporter))
-    trace.set_tracer_provider(provider)
     async def unavailable(request):
         await asyncio.sleep(0.02)
         raise httpx.ReadError('sample-key secret provider body', request=request)
     runner = AgentRunner(worker, transport=httpx.MockTransport(unavailable), settings=ModelSettings(api_key='sample-key'))
     decision = await runner.triage(event(error_message='sample-key', metadata={'password': 'hidden'}), 'span-failure')
-    spans = exporter.get_finished_spans()
+    spans = span_exporter.get_finished_spans()
     model = next(span for span in spans if span.name == 'model.request')
     agent = next(span for span in spans if span.name == 'triage.investigation')
     assert model.parent.span_id == agent.context.span_id

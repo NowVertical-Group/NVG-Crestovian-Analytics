@@ -15,22 +15,30 @@ from tests.test_worker import worker
     ('D16', 200, 'escalate'),
     ('E05', 422, None),
 ])
-def test_policy_samples_return_known_decisions_without_provider_or_operations(worker, case_id, http_status, action):
+def test_policy_samples_use_provider_and_keep_policy_decisions(worker, case_id, http_status, action):
     from pathlib import Path
+    from tests.test_agents import completion
     cases = json.loads((Path(__file__).resolve().parents[1] / 'evals/cases.json').read_text())
     case = next(case for case in cases if case['id'] == case_id)
     requests = []
     def provider(request):
-        requests.append(request)
-        raise AssertionError('This policy case must not contact the provider')
+        body = json.loads(request.content)
+        requests.append(body)
+        if len(requests) == 1:
+            return completion(body, [('read_evidence', {'kind': 'catalog'})])
+        evidence = json.loads(body['messages'][-1]['content'])
+        assessment = {'action': 'retry', 'reasoning': 'The evidence supports a retry.', 'confidence': 'medium', 'evidence_refs': [evidence['reference']], 'missing_evidence': []}
+        return completion(body, [('record_assessment', assessment)])
     runner = AgentRunner(worker, transport=httpx.MockTransport(provider), settings=ModelSettings(api_key='unused'))
     with TestClient(create_app(worker=worker, runner=runner)) as client:
         response = client.post('/triage', json=case['input']['event'])
         assert response.status_code == http_status
         assert response.json().get('action') == action
         if action is not None:
+            assert len(requests) == 2
             incident = client.get('/incidents/' + response.json()['incident_id']).json()
-            assert incident['model_calls'] == []
+            assert len(incident['model_calls']) == 2
             assert incident['operations'] == []
-        assert requests == []
+        else:
+            assert requests == []
         assert worker.claim_job('test-evaluation') is None

@@ -10,6 +10,7 @@ import httpx
 from app.airflow import AirflowAdapter, AirflowEvidenceError
 from app.airflow_worker import AirflowWorker
 from app.config import Settings
+from app.observability import configure_tracing
 from app.models import TriageDecision
 from app.store import Store
 from app.worker import Worker
@@ -42,9 +43,10 @@ class HTTPInvestigator:
 
 def main():
     settings = Settings.from_env()
+    configure_tracing()
     store = Store(settings.database_url, settings.database_schema)
     store.initialize()
-    worker = Worker(store)
+    worker = Worker(store, settings.daily_budget)
     adapter = AirflowAdapter()
     investigator = HTTPInvestigator()
     processor = AirflowWorker(worker, adapter, investigator=investigator, lease_seconds=180)

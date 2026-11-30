@@ -10,6 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.airflow_worker import AirflowWorker
+from app.config import Settings
 from app.models import PipelineEvent, ResolveDecision, ResolveRequest, TriageDecision
 from app.service import incident_view, local_client, request_context, resolver_url, service_app
 
@@ -89,6 +90,11 @@ def create_app(*, worker=None, adapter=None, runner=None, resolver_transport=Non
     @app.get('/budget')
     def budget():
         return worker.model_budget()
+
+    @app.get('/dashboard-config', include_in_schema=False)
+    def dashboard_config():
+        settings = Settings.from_env()
+        return {'poll_interval_ms': settings.dashboard_poll_interval_ms, 'daily_budget_usd': float(worker.model_budget()['limit'])}
 
     @app.get('/plans/{plan_id}')
     def plan(plan_id: str, version: int | None = Query(default=None, ge=1)):

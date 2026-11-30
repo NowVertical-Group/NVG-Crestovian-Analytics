@@ -30,8 +30,9 @@ def utc_time(value):
 
 
 class Worker:
-    def __init__(self, store: Store):
+    def __init__(self, store: Store, daily_budget=Decimal('3.00')):
         self.store = store
+        self.daily_budget = Decimal(str(daily_budget))
 
     def intake_event(self, event: PipelineEvent, snapshot: TaskSnapshot | None = None, *, enqueue=True):
         event = PipelineEvent.model_validate(event)
@@ -397,10 +398,11 @@ class Worker:
                 return {**existing['document'], 'new_reservation': False}
             connection.execute('INSERT INTO budget_days (day) VALUES (%s) ON CONFLICT DO NOTHING', (day,))
             budget = connection.execute('SELECT committed FROM budget_days WHERE day=%s FOR UPDATE', (day,)).fetchone()
-            if budget['committed'] + maximum_cost > Decimal('3.00'):
+            if budget['committed'] + maximum_cost > self.daily_budget:
                 raise BudgetExceeded('The shared UTC daily model budget is exhausted')
-            document = {'call_id': call_id, 'day': day.isoformat(), 'incident_id': incident_id, 'agent': agent, 'maximum_cost': str(maximum_cost), 'actual_cost': None, 'status': 'reserved', 'usage': None}
-            connection.execute('INSERT INTO model_calls (call_id,day,incident_id,agent,maximum_cost,document) VALUES (%s,%s,%s,%s,%s,%s)', (call_id, day, incident_id, agent, maximum_cost, Jsonb(document)))
+            requested_at = now.isoformat()
+            document = {'call_id': call_id, 'day': day.isoformat(), 'requested_at': requested_at, 'incident_id': incident_id, 'agent': agent, 'maximum_cost': str(maximum_cost), 'actual_cost': None, 'status': 'reserved', 'usage': None}
+            connection.execute('INSERT INTO model_calls (call_id,day,requested_at,incident_id,agent,maximum_cost,document) VALUES (%s,%s,%s,%s,%s,%s,%s)', (call_id, day, now, incident_id, agent, maximum_cost, Jsonb(document)))
             connection.execute('UPDATE budget_days SET committed=committed+%s WHERE day=%s', (maximum_cost, day))
             return {**document, 'new_reservation': True}
 
@@ -432,7 +434,7 @@ class Worker:
         with self.store.transaction() as connection:
             row = connection.execute('SELECT committed FROM budget_days WHERE day=%s', (day,)).fetchone()
             committed = row['committed'] if row else Decimal('0')
-            return {'day': day.isoformat(), 'limit': Decimal('3.00'), 'committed': committed, 'available': max(Decimal('0'), Decimal('3.00') - committed)}
+            return {'day': day.isoformat(), 'limit': self.daily_budget, 'committed': committed, 'available': max(Decimal('0'), self.daily_budget - committed)}
 
     def reserve_agent_step(self, incident_id, agent, kind='start', *, model_limit=4, tool_limit=8, timeout=120, now=None):
         if not incident_id or agent not in {'triage', 'resolve'}:

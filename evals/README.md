@@ -64,8 +64,8 @@ Use `make test` for the full sample-data suite.
 
 ## Run optional model checks
 
-Run this command only when you intend to send sample data to the configured Google provider.
-Keep the approved provider settings.
+Run this command only when you intend to send sample data to the configured provider.
+Set `LLM_API_KEY`, `LLM_BASE_URL`, and `LLM_MODEL` in `.env` first.
 
 ```sh
 uv run --env-file .env python -m scripts.evaluate --model --output /private/tmp/pipeline-model-evaluation.json

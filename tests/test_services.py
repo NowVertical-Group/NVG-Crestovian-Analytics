@@ -7,9 +7,22 @@ from tests.test_worker import event, worker
 
 
 @pytest.mark.parametrize('event_status', ['failed', 'degraded'])
-def test_public_triage_persists_assessment_without_background_job(worker, event_status):
+def test_public_triage_persists_assessment_without_background_job(worker, event_status, span_exporter):
+    import json
+    import httpx
+    from app.agent_runtime import AgentRunner, ModelSettings
+    from tests.test_agents import completion
     failure = event(status=event_status, pipeline_id='unknown')
-    with TestClient(create_app(worker=worker)) as client:
+    requests = []
+    def provider(request):
+        body = json.loads(request.content)
+        requests.append(body)
+        if len(requests) == 1:
+            return completion(body, [('read_evidence', {'kind': 'catalog'})])
+        evidence = json.loads(body['messages'][-1]['content'])
+        return completion(body, [('record_assessment', {'action': 'retry', 'reasoning': 'The catalog entry is missing.', 'confidence': 'low', 'evidence_refs': [evidence['reference']], 'missing_evidence': [evidence['reference']]})])
+    runner = AgentRunner(worker, transport=httpx.MockTransport(provider), settings=ModelSettings(api_key='sample-key'))
+    with TestClient(create_app(worker=worker, runner=runner)) as client:
         response = client.post('/triage', json=failure.model_dump(mode='json'))
         assert response.status_code == 200
         decision = response.json()
@@ -18,11 +31,28 @@ def test_public_triage_persists_assessment_without_background_job(worker, event_
         assert incident['events'][0]['status'] == event_status
         assert incident['triage'] == decision
         assert worker.claim_job('worker') is None
+        assert len(requests) == 2
+        assert len(incident['model_calls']) == 2
         assert client.get('/').status_code == 200
         assert client.get('/static/dashboard.js').status_code == 200
         assert client.get('/health').json() == {'status': 'ok'}
         assert client.get('/ready').status_code == 200
         assert client.get('/budget').json()['limit'] == 3.0
+        assert client.get('/incidents').status_code == 200
+
+    spans = span_exporter.get_finished_spans()
+    assert {span.instrumentation_scope.name for span in spans} == {'pipeline-agents'}
+    assert {span.name for span in spans} == {'triage.investigation', 'evidence.catalog', 'model.request'}
+    agent_span = next(span for span in spans if span.name == 'triage.investigation')
+    assert agent_span.parent is None
+    assert json.loads(agent_span.attributes['input.value'])['event_id'] == failure.event_id
+    for span in spans:
+        assert span.attributes['session.id'] == decision['incident_id']
+        assert span.attributes['openinference.span.kind'] in {'AGENT', 'TOOL', 'LLM'}
+        assert json.loads(span.attributes['input.value'])
+        assert json.loads(span.attributes['output.value'])
+        if span is not agent_span:
+            assert span.parent.span_id == agent_span.context.span_id
 
 
 def test_saved_and_rejected_plan_cannot_execute_and_approval_queues_once(worker):
@@ -54,7 +84,7 @@ def test_saved_and_rejected_plan_cannot_execute_and_approval_queues_once(worker)
         assert client.get('/plans/missing').status_code == 404
 
 
-def test_public_resolution_forwards_to_private_agent_and_stores_exact_plan(worker):
+def test_public_resolution_forwards_to_private_agent_and_stores_exact_plan(worker, span_exporter):
     import json
     import httpx
     from app.agent_runtime import AgentRunner, ModelSettings
@@ -93,6 +123,19 @@ def test_public_resolution_forwards_to_private_agent_and_stores_exact_plan(worke
             assert all(write['dry_run'] is True for write in writes)
             mismatch = public.post('/resolve', json={'dag_id': 'web_analytics', 'task_id': 'aggregate_metrics', 'target': target(run_id='other').model_dump(), 'incident_id': decision['incident_id']})
             assert mismatch.status_code == 409
+
+    spans = span_exporter.get_finished_spans()
+    assert {span.instrumentation_scope.name for span in spans} == {'pipeline-agents'}
+    assert {span.name for span in spans} == {'resolve.investigation', 'evidence.configuration', 'model.request'}
+    agent_span = next(span for span in spans if span.name == 'resolve.investigation')
+    assert agent_span.parent is None
+    for span in spans:
+        assert span.attributes['session.id'] == decision['incident_id']
+        assert span.attributes['openinference.span.kind'] in {'AGENT', 'TOOL', 'LLM'}
+        assert json.loads(span.attributes['input.value'])
+        assert json.loads(span.attributes['output.value'])
+        if span is not agent_span:
+            assert span.parent.span_id == agent_span.context.span_id
 
 
 def test_callback_worker_uses_http_background_handoff_with_live_history(worker, monkeypatch):

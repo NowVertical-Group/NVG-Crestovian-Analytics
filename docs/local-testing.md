@@ -6,6 +6,12 @@ Run all commands from the repository root.
 Use [the manual checklist](manual-testing.md) for Swagger, callback, plan, and recovery checks.
 Use [the code map](code-map.md) for implementation files and PostgreSQL tables.
 
+## First step
+
+Run `make run` from the repository root to build and start all services.
+For an existing stack, complete [Preserve an existing stack](#preserve-an-existing-stack) first.
+Then follow [Check startup](#check-startup) and [the manual checklist](manual-testing.md).
+
 ## Preserve an existing stack
 
 Complete this section before the first `make run` on an existing stack.
@@ -69,6 +75,17 @@ Airflow keeps its existing metadata tables.
 The local configuration uses the same PostgreSQL account for both settings.
 The schema reader uses read-only transactions.
 
+## Configure the dashboard
+
+Set `DASHBOARD_POLL_INTERVAL_MS` to change the default refresh interval.
+The value is in milliseconds.
+The allowed range is 2000 to 3600000.
+Each browser can set its own interval in dashboard **Settings**.
+
+Set `DAILY_MODEL_BUDGET_USD` to change the shared daily model budget.
+The dashboard shows this server limit.
+The browser cannot change the shared budget.
+
 ## Check startup
 
 Check the Compose configuration without printing credentials.
@@ -106,6 +123,28 @@ make logs
 Check the latest callback target in the dashboard after an authorized test failure.
 Compare its DAG, run, task, mapped index, and attempt with Airflow.
 Do not trigger a test failure without separate permission.
+
+## Watch callback delivery
+
+Use these commands while you run an authorized callback check from [the manual checklist](manual-testing.md).
+
+Follow the Airflow scheduler and application logs.
+
+```sh
+docker compose --env-file .env -f airflow/docker-compose.yml logs --follow airflow-scheduler triage worker
+```
+
+Check the public event receiver.
+
+```sh
+curl --fail http://127.0.0.1:8000/health
+```
+
+The callback code is in `airflow/dags/pipeline_callbacks.py`.
+The DAGs attach `capture_failure` to task retry and final-failure callbacks.
+The callback posts an event to `http://triage:8000/events` inside Compose.
+The worker checks the event and starts investigation after retry exhaustion.
+Routine native retry events stay under Airflow control.
 
 ## Run Python checks
 

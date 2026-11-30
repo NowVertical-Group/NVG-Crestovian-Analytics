@@ -133,6 +133,33 @@ def test_callback_sends_observed_attempt_and_bounds_credentials(monkeypatch):
     assert 'never send context' not in json.dumps(captured)
 
 
+def test_callback_does_not_use_postgresql_hint_as_error_code(monkeypatch):
+    import importlib.util
+    from pathlib import Path
+    from types import SimpleNamespace
+    import json
+    import urllib.request
+    path = Path(__file__).parents[1] / 'airflow/dags/pipeline_callbacks.py'
+    spec = importlib.util.spec_from_file_location('pipeline_callbacks_hint', path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    captured = []
+    class Response:
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            return False
+    def send(request, timeout):
+        captured.append(json.loads(request.data))
+        return Response()
+    monkeypatch.setattr(urllib.request, 'urlopen', send)
+    ti = SimpleNamespace(dag_id='web_analytics', run_id='scheduled-run', task_id='aggregate_metrics', map_index=-1, prev_attempted_tries=1, state='failed', end_date=None)
+    exception = 'column "user_uuid" does not exist\nHINT: Perhaps you meant to reference the column "web_events.user_id".'
+    module.capture_failure({'ti': ti, 'exception': exception})
+    assert captured[0]['error_code'] is None
+    assert captured[0]['error_message'] == exception
+
+
 def test_final_report_callback_captures_zero_output_and_ignores_nonzero(monkeypatch):
     import importlib.util
     from pathlib import Path

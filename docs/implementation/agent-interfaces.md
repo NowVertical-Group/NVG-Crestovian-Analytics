@@ -6,9 +6,10 @@ Tests can supply these boundary clients.
 Use `transport=httpx.MockTransport(...)` for offline model checks.
 Use `resolver_transport=httpx.MockTransport(...)` for offline resolver checks.
 Production model transmission is enabled for the bounded runtime data approved on 30 November 2026.
-The runner restricts transmission to `https://generativelanguage.googleapis.com/v1beta/openai/chat/completions`.
+The runner sends requests to the configured OpenAI-compatible endpoint.
+Set `LLM_API_KEY`, `LLM_BASE_URL`, and `LLM_MODEL` in `.env`.
 Phoenix traces remain local.
-See [the runtime check record](results/02b-runtime.md) for the provider result.
+See [the provider client record](issues/02c-openrouter.md) for provider configuration and check results.
 
 `await runner.triage(event, incident_id, background=False)` returns `TriageDecision`.
 The public route uses `background=False`.
@@ -69,5 +70,7 @@ The worker stores each bounded, redacted evidence result as `agent_evidence` act
 Model activity identifies each reserved request and its usage.
 Manual spans use the incident ID as their session ID.
 Model spans cover request latency and lost responses.
+Phoenix shows only agent, tool, and model spans, with their redacted inputs and outputs.
+Both HTTP services disable FastAPI request spans with `telemetry={'tracing': False}`.
 No automatic raw-body trace exporter is installed.
 The Phoenix exporter accepts only a local HTTP collector on port 6006 at `/v1/traces`.

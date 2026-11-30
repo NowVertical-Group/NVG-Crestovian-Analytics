@@ -56,6 +56,14 @@ def test_budget_uses_utc_day_and_settlement_keeps_original_day(worker):
     assert worker.model_budget(now=next_day)['available'] == Decimal('0')
 
 
+def test_model_call_records_the_request_time(worker):
+    requested_at = datetime(2026, 11, 30, 16, 41, 12, tzinfo=timezone.utc)
+    reservation = worker.reserve_model_call('timed', 'incident', 'triage', Decimal('1.00'), now=requested_at)
+    stored_call = worker.model_calls('incident')[0]
+    assert reservation['requested_at'] == requested_at.isoformat()
+    assert stored_call['requested_at'] == requested_at.isoformat()
+
+
 def test_missing_price_blocks_provider_call(worker):
     with pytest.raises(BudgetExceeded, match='pricing'):
         worker.reserve_model_call('missing', 'incident', 'triage', None)

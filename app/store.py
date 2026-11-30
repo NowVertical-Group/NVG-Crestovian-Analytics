@@ -21,8 +21,9 @@ class Store:
 
     def initialize(self):
         with psycopg.connect(self.database_url) as connection:
+            connection.execute('SELECT pg_advisory_xact_lock(hashtext(%s))', (self.schema,))
             connection.execute(sql.SQL('CREATE SCHEMA IF NOT EXISTS {}').format(sql.Identifier(self.schema)))
-        with self.transaction() as connection:
+            connection.execute(sql.SQL('SET LOCAL search_path TO {}').format(sql.Identifier(self.schema)))
             connection.execute('''
                 CREATE TABLE IF NOT EXISTS incidents (
                     incident_id text PRIMARY KEY,
@@ -96,12 +97,14 @@ class Store:
                 CREATE TABLE IF NOT EXISTS model_calls (
                     call_id text PRIMARY KEY,
                     day date NOT NULL REFERENCES budget_days,
+                    requested_at timestamptz,
                     incident_id text NOT NULL,
                     agent text NOT NULL,
                     maximum_cost numeric(18, 8) NOT NULL,
                     actual_cost numeric(18, 8),
                     document jsonb NOT NULL
                 );
+                ALTER TABLE model_calls ADD COLUMN IF NOT EXISTS requested_at timestamptz;
                 CREATE INDEX IF NOT EXISTS jobs_claim ON jobs (status, lease_until);
                 CREATE TABLE IF NOT EXISTS agent_limits (
                     incident_id text NOT NULL,
