@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Recovery console | Pipeline operations</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/dashboard.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#incident-detail">Skip to incident</a>
+  <header class="topbar">
+    <div><p class="eyebrow">Pipeline operations</p><h1>Recovery console</h1></div>
+    <details id="settings" class="settings">
+      <summary>Settings</summary>
+      <div class="settings-body">
+        <label for="reviewer-name">Reviewer name</label>
+        <input id="reviewer-name" name="reviewer_name" maxlength="120" autocomplete="name" aria-describedby="reviewer-help" placeholder="Enter your name">
+        <p id="reviewer-help">Used for future approvals. This name is an audit label, not a verified identity.</p>
+        <label for="poll-interval">Dashboard refresh interval (seconds)</label>
+        <input id="poll-interval" type="number" min="2" max="3600" step="1">
+        <p>Applies in this browser. The server default is DASHBOARD_POLL_INTERVAL_MS.</p>
+        <label for="daily-budget">Shared daily model budget (USD)</label>
+        <input id="daily-budget" type="text" readonly aria-describedby="budget-help">
+        <p id="budget-help">Set DAILY_MODEL_BUDGET_USD on the server to change this limit.</p>
+        <p id="settings-status" role="status"></p>
+      </div>
+    </details>
+  </header>
+  <section class="overview" aria-label="Connection and model budget">
+    <div class="connection"><span id="connection-status">Connecting</span><span id="last-updated" class="muted">Loading refresh setting</span></div>
+    <p id="budget">UTC model budget unavailable</p>
+    <button id="refresh" type="button">Refresh now</button>
+  </section>
+  <div id="error" class="notice error" role="alert" hidden></div>
+  <div id="action-error" class="notice error" role="alert" hidden></div>
+  <p id="message" class="notice" role="status" hidden></p>
+  <div class="workspace">
+    <aside class="incident-rail" aria-labelledby="incidents-heading">
+      <div class="section-heading"><h2 id="incidents-heading">Incidents</h2><span id="incident-count" class="muted">0</span></div>
+      <nav id="incident-list" aria-label="Select incident"><p class="empty">Loading incidents...</p></nav>
+    </aside>
+    <main id="incident-detail" tabindex="-1">
+      <p id="empty-selection" class="empty">Select an incident to inspect its recovery plan.</p>
+      <div id="selected-incident" hidden>
+        <section class="incident-heading">
+          <div><p class="eyebrow">Selected incident</p><h2 id="incident-title"></h2><p id="incident-id" class="identifier muted"></p></div>
+          <span id="incident-status" class="status"></span>
+        </section>
+        <p id="incident-reason"></p>
+        <section class="panel" aria-labelledby="target-heading">
+          <div class="section-heading"><h3 id="target-heading">Action target</h3><button id="prepare" type="button">Prepare recovery plan</button></div>
+          <div id="incident-target"></div>
+          <p class="muted">Prepare recovery plan reads the current state. It does not approve or execute a plan.</p>
+        </section>
+        <section id="triage" class="panel" aria-label="Triage assessment"></section>
+        <section id="usage" class="panel" aria-label="Agent usage and local traces"></section>
+        <section class="panel" aria-labelledby="plans-heading">
+          <div class="section-heading"><h3 id="plans-heading">Recovery plans</h3><span class="muted">Stored versions</span></div>
+          <p class="muted">Review every operation before approval. Saving a plan does not queue execution. Unused approval expires after 30 minutes.</p>
+          <div id="plans"></div>
+        </section>
+        <section class="panel" aria-labelledby="results-heading">
+          <h3 id="results-heading">Operation results</h3>
+          <p class="muted">An accepted rerun does not confirm recovery. Recovery is complete only after the server verifies recovery.</p>
+          <div id="operations"></div>
+        </section>
+        <section class="panel" aria-labelledby="history-heading"><h3 id="history-heading">Attempt history and events</h3><p class="muted">Task attempts belong to this run. Queue delivery attempts are processing data. Unknown history does not mean zero retries.</p><div id="history"></div></section>
+        <section class="panel" aria-labelledby="evidence-heading"><h3 id="evidence-heading">Evidence and task states</h3><p class="muted">Evidence can include successful tasks outside the plan. Approval covers only the displayed plan operations.</p><div id="evidence"></div></section>
+        <section class="panel" aria-labelledby="activity-heading"><h3 id="activity-heading">Activity and approval records</h3><div id="activity"></div></section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

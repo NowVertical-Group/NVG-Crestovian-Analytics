@@ -81,49 +81,30 @@ A script or test that validates AI behaviour and that the agent makes sensible d
 
 ---
 
-## Getting Started
+## Start the local system
 
-```bash
-cp .env.example .env
-# Add your API key to .env
+Use [the local test guide](docs/local-testing.md) for setup and checks.
+Preserve the existing stack credentials before the first start.
 
-uv sync
-
-# Start the Airflow environment (Postgres on :5432, Airflow UI on :8080)
-cd airflow
-docker compose up -d
-
-# Bootstrap the fleet: seeds 7 days of run history, seeds today's failures,
-# and triggers one failing run per pipeline. Takes ~2 minutes.
-./bootstrap.sh
-cd ..
-
-# Run the API
-uv run uvicorn app.main:app --reload
-
-# Run the existing tests
-uv run pytest
+```sh
+make run
 ```
 
-After bootstrap, the Airflow UI at http://localhost:8080 will show all 6 pipelines with run history and a current failure in each one — a realistic fleet for your agent to investigate.
-
-To send a triage event manually:
-```bash
-curl -X POST http://localhost:8000/triage \
-  -H "Content-Type: application/json" \
-  -d '{"event_id":"evt_0001","pipeline_id":"pl_crm_sync","pipeline_type":"batch_etl","timestamp":"2026-07-22T02:16:00Z","status":"failed","error_code":"SALESFORCE_TIMEOUT","retry_count":0}'
-```
-
-To call the resolve endpoint once you've implemented it:
-```bash
-curl -X POST http://localhost:8000/resolve \
-  -H "Content-Type: application/json" \
-  -d '{"dag_id":"crm_sync","task_id":"extract_from_salesforce"}'
-```
-
-There is also a Makefile with these commands for convenience
-
-The Airflow UI is at http://localhost:8080 (admin / admin). The REST API base is http://localhost:8080/api/v1.
+This command starts both agent services, the worker, Airflow, PostgreSQL, and Phoenix.
+The dashboard is available at [127.0.0.1:8000](http://127.0.0.1:8000).
+The guide separates sample-data checks, provider checks, and approved recovery checks.
+Use [the manual checklist](docs/manual-testing.md) for Swagger and approved recovery checks.
+Use [the code map](docs/code-map.md) for runtime files and PostgreSQL tables.
+Run `make eval` for selected offline decisions and operational stages.
+See [the evaluation guide](evals/README.md) for optional model checks and dataset limits.
+Ticket 05 does not run the live stack.
+`SUBMISSION.md` remains deferred.
+The approved Google runtime is enabled.
+All 88 combined offline tests passed with PostgreSQL on 30 November 2026.
+The recorded Google check returned HTTP 503.
+Live provider compatibility remains unverified.
+See [the runtime check record](docs/implementation/results/02b-runtime.md) for the result and limits.
+Do not run sample initialization on the existing incident fleet.
 
 ---
 

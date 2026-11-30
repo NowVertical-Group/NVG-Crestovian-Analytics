@@ -1,0 +1,69 @@
+"""Run one queue worker. Investigation stays in the HTTP agent service."""
+import logging
+import os
+import time
+from urllib.parse import urlsplit
+from uuid import uuid4
+
+import httpx
+
+from app.airflow import AirflowAdapter, AirflowEvidenceError
+from app.airflow_worker import AirflowWorker
+from app.config import Settings
+from app.observability import configure_tracing
+from app.models import TriageDecision
+from app.store import Store
+from app.worker import Worker
+
+
+class HTTPInvestigator:
+    def __init__(self, *, transport=None, base_url=None):
+        base_url = base_url or os.getenv('TRIAGE_SERVICE_URL', 'http://127.0.0.1:8000')
+        parsed = urlsplit(base_url)
+        if parsed.scheme != 'http' or parsed.hostname not in {'localhost', '127.0.0.1', '::1', 'triage'} or parsed.port != 8000 or parsed.path not in {'', '/'} or parsed.username or parsed.password or parsed.query or parsed.fragment:
+            raise ValueError('The triage service must use the local private endpoint')
+        self.client = httpx.Client(base_url=base_url.rstrip('/'), transport=transport, timeout=135, follow_redirects=False)
+
+    def __call__(self, event, incident):
+        try:
+            response = self.client.post('/internal/incidents/' + incident['incident_id'] + '/investigate')
+            response.raise_for_status()
+            if len(response.content) > 16000:
+                raise ValueError('Excessive investigation response')
+            decision = TriageDecision.model_validate(response.json())
+            if decision.incident_id != incident['incident_id'] or decision.target != event.target:
+                raise ValueError('The investigation response identifies another incident')
+            return decision
+        except (httpx.HTTPError, ValueError):
+            raise AirflowEvidenceError('The triage service investigation is unavailable or invalid') from None
+
+    def close(self):
+        self.client.close()
+
+
+def main():
+    settings = Settings.from_env()
+    configure_tracing()
+    store = Store(settings.database_url, settings.database_schema)
+    store.initialize()
+    worker = Worker(store, settings.daily_budget)
+    adapter = AirflowAdapter()
+    investigator = HTTPInvestigator()
+    processor = AirflowWorker(worker, adapter, investigator=investigator, lease_seconds=180)
+    worker_id = 'worker-' + uuid4().hex
+    try:
+        while True:
+            try:
+                result = processor.run_once(worker_id)
+            except Exception:
+                logging.error('Worker processing stopped for one job. Read the stored incident and operation records.')
+                result = None
+            if result is None:
+                time.sleep(1)
+    finally:
+        investigator.close()
+        adapter.client.close()
+
+
+if __name__ == '__main__':
+    main()
