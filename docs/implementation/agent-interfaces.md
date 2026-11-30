@@ -5,7 +5,9 @@ Its constructor accepts a `Worker`, an evidence backend, and an optional HTTP tr
 Tests can supply these boundary clients.
 Use `transport=httpx.MockTransport(...)` for offline model checks.
 Use `resolver_transport=httpx.MockTransport(...)` for offline resolver checks.
-Production model transmission remains disabled pending payload approval.
+The user approved production model transmission for the bounded runtime data.
+The runner restricts transmission to the configured Google endpoint.
+See [the runtime check record](results/02b-runtime.md) for the provider result.
 
 `await runner.triage(event, incident_id, background=False)` returns `TriageDecision`.
 The public route uses `background=False`.

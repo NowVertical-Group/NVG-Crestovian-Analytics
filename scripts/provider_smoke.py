@@ -33,7 +33,7 @@ def offline_provider(request):
 
 async def run(args):
     config = dotenv_values(args.env_file) if args.env_file else os.environ
-    settings = ModelSettings(api_key=config.get('LLM_API_KEY', 'offline-check'), base_url=config.get('LLM_BASE_URL', ModelSettings.base_url), model=config.get('LLM_MODEL', ModelSettings.model))
+    settings = ModelSettings(api_key=config.get('LLM_API_KEY', 'offline-check'), base_url=config.get('LLM_BASE_URL', ModelSettings.base_url), model=config.get('LLM_MODEL', ModelSettings.model), model_limit=args.max_requests)
     store = Store(os.getenv('DATABASE_URL', 'postgresql://airflow:airflow@localhost:5432/airflow'), schema='provider_smoke')
     store.initialize()
     worker = Worker(store)
@@ -57,4 +57,5 @@ if __name__ == '__main__':
     parser.add_argument('--case-id', required=True)
     parser.add_argument('--env-file')
     parser.add_argument('--offline', action='store_true')
+    parser.add_argument('--max-requests', type=int, choices=range(1, 5), default=4)
     raise SystemExit(asyncio.run(run(parser.parse_args())))

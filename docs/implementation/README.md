@@ -13,7 +13,7 @@ This tracker records code work.
 | --- | --- | --- |
 | [Core state and policy](issues/01-core.md) | None | Closed. Merged into `codex/agent-mvp`. All 40 core and triage tests passed. |
 | [Agents and evidence tools](issues/02-agents.md) | 01 | Closed for offline implementation. Merged into `codex/agent-mvp`. All 74 tests and the offline provider check passed with PostgreSQL. Ticket 02b remains open. Live provider compatibility remains unverified. |
-| [Google runtime activation](issues/02b-runtime-permission.md) | 02, explicit permission | Waiting for user permission |
+| [Google runtime activation](issues/02b-runtime-permission.md) | 02, explicit permission | Implemented with user permission. All 33 focused tests passed. Google returned HTTP 503. The live final assessment remains unverified. |
 | [Airflow events and execution](issues/03-airflow.md) | 01 | Closed. Merged into `codex/agent-mvp`. All 70 tests passed with PostgreSQL. Live callback delivery and approved recovery checks remain open. |
 | [Dashboard](issues/04a-dashboard.md) | 01 | Closed. Merged into `codex/agent-mvp`. Sample API browser checks passed. Ticket 04 must check the service routes. |
 | [Services and dashboard](issues/04-services.md) | 02, 03, 04a | Open |
