@@ -95,7 +95,6 @@ The dashboard is available at [127.0.0.1:8000](http://127.0.0.1:8000).
 The guide separates sample-data checks, provider checks, and approved recovery checks.
 Use [the manual checklist](docs/manual-testing.md) for Swagger and approved recovery checks.
 Use [the code map](docs/code-map.md) for runtime files and PostgreSQL tables.
-Use [the interview decision guide](docs/interview-decisions.md) for design decisions and code references.
 Run `make eval` for selected offline decisions and operational stages.
 See [the evaluation guide](evals/README.md) for optional model checks and dataset limits.
 Ticket 05 does not run the live stack.
