@@ -1,6 +1,6 @@
 ---
 id: 05
-status: open
+status: closed
 blocked_by: [04, 04c]
 ---
 # Evaluation and test guide
@@ -30,3 +30,19 @@ Run tests and the offline evaluation against PostgreSQL.
 Do not start the full stack, bootstrap sample state, or write to live Airflow.
 Do not approve a plan for the user.
 The user will perform startup, trace, callback, and approved recovery checks.
+
+## Prepared result
+
+The offline runner and manual guide are implemented.
+See [the check record](../results/05-validation.md).
+The user must perform the live checks in [the manual checklist](../../manual-testing.md).
+`SUBMISSION.md` remains deferred.
+
+## Merge result
+
+Merged into `feature/pipeline-triage-agents`.
+All 92 offline tests passed with local PostgreSQL.
+The final offline evaluation passed nine policy cases and eight operational stage tests.
+The report lists 32 unsupported cases.
+The user will perform the live checks.
+`SUBMISSION.md` remains deferred.

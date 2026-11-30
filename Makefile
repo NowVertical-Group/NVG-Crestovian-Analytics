@@ -1,7 +1,7 @@
 .DEFAULT_GOAL := help
 COMPOSE := docker compose --env-file .env -f airflow/docker-compose.yml
 
-.PHONY: help setup setup-env run stop logs compose-check airflow-up airflow-down airflow-bootstrap test provider-smoke curl-triage curl-resolve
+.PHONY: help setup setup-env run stop logs compose-check airflow-up airflow-down airflow-bootstrap test eval provider-smoke curl-triage curl-resolve
 
 help:
 	@echo "  setup             Prepare local settings and install dependencies"
@@ -14,6 +14,7 @@ help:
 	@echo "  airflow-down      Stop the stack and keep its data"
 	@echo "  airflow-bootstrap Seed sample state and trigger runs. Requires permission."
 	@echo "  test              Run the sample-data test suite"
+	@echo "  eval              Run offline policy and operational stage checks"
 	@echo "  provider-smoke    Run the offline provider compatibility check"
 	@echo "  curl-triage       Send a sample event to POST /triage"
 	@echo "  curl-resolve      Prepare a plan through POST /resolve"
@@ -47,6 +48,9 @@ airflow-bootstrap:
 
 test:
 	uv run --env-file .env pytest -v
+
+eval:
+	uv run --env-file .env python -m scripts.evaluate --offline
 
 provider-smoke:
 	uv run --env-file .env python -m scripts.provider_smoke --offline --case-id deployment-$$(date -u +%Y%m%dT%H%M%SZ)

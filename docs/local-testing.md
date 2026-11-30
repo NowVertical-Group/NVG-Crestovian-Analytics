@@ -3,6 +3,8 @@
 Use Docker with Compose v2 and Python 3.11 or later.
 Install `uv` for Python checks.
 Run all commands from the repository root.
+Use [the manual checklist](manual-testing.md) for Swagger, callback, plan, and recovery checks.
+Use [the code map](code-map.md) for implementation files and PostgreSQL tables.
 
 ## Preserve an existing stack
 
@@ -44,6 +46,7 @@ make run
 
 Wait for the command to complete.
 Open the [dashboard](http://127.0.0.1:8000).
+Open the [Swagger UI](http://127.0.0.1:8000/docs).
 Open the [Airflow UI](http://127.0.0.1:8080).
 Use `AIRFLOW_USER` and `AIRFLOW_PASSWORD` from `.env` for Airflow.
 Open the [Phoenix UI](http://127.0.0.1:6006).
@@ -117,6 +120,14 @@ Run the sample-data tests against the local PostgreSQL service.
 ```sh
 make test
 ```
+
+Run the selected offline evaluation.
+
+```sh
+make eval
+```
+
+Read [the evaluation guide](../evals/README.md) for result limits and optional model checks.
 
 Run the offline provider check.
 
