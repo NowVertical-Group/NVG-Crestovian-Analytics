@@ -95,7 +95,9 @@ def test_public_resolution_forwards_to_private_agent_and_stores_exact_plan(worke
             assert mismatch.status_code == 409
 
 
-def test_callback_worker_uses_http_background_handoff_with_live_history(worker):
+def test_callback_worker_uses_http_background_handoff_with_live_history(worker, monkeypatch):
+    # Keep local credentials separate from the sample Airflow source name.
+    monkeypatch.setenv('POSTGRES_PASSWORD', 'sample-database-secret')
     import json
     from datetime import datetime, timezone
     import httpx
