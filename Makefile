@@ -1,12 +1,13 @@
 .DEFAULT_GOAL := help
 COMPOSE := docker compose --env-file .env -f airflow/docker-compose.yml
 
-.PHONY: help setup setup-env run stop logs compose-check airflow-up airflow-down airflow-bootstrap test eval provider-smoke curl-triage curl-resolve
+.PHONY: help setup setup-env run api stop logs compose-check airflow-up airflow-down airflow-bootstrap test eval provider-smoke curl-triage curl-resolve
 
 help:
 	@echo "  setup             Prepare local settings and install dependencies"
 	@echo "  setup-env         Fill empty local settings without replacing values"
 	@echo "  run               Build and start the complete local stack"
+	@echo "  api               Start the FastAPI server with live reload"
 	@echo "  stop              Stop the stack and keep its data"
 	@echo "  logs              Show recent service logs"
 	@echo "  compose-check     Check Compose syntax without printing secrets"
@@ -28,6 +29,9 @@ setup-env:
 run: setup-env
 	$(COMPOSE) stop airflow-scheduler
 	$(COMPOSE) up --build -d --wait --wait-timeout 300
+
+api:
+	uv run uvicorn app.main:app --reload
 
 stop:
 	$(COMPOSE) down
