@@ -24,5 +24,7 @@ Complete SUBMISSION.md with implemented architecture, ambiguity rules, stop cond
 Add clear local testing instructions.
 Do not claim that a printed notification proves external dashboard freshness.
 
-Live provider checks also require the permission in ticket 02b.
-Other checks can run while that permission is pending.
+Ticket 02b records the approved runtime data and Google destination.
+The bounded provider check returned HTTP 503.
+Complete live provider compatibility remains unverified.
+See [the runtime check record](../results/02b-runtime.md) before further provider checks.

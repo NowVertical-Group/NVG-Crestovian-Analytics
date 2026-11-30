@@ -94,6 +94,11 @@ This command starts both agent services, the worker, Airflow, PostgreSQL, and Ph
 The dashboard is available at [127.0.0.1:8000](http://127.0.0.1:8000).
 The guide separates sample-data checks, provider checks, and approved recovery checks.
 Use [ticket 05](docs/implementation/issues/05-validation.md) for full startup and live checks.
+The approved Google runtime is enabled.
+All 88 combined offline tests passed with PostgreSQL on 30 November 2026.
+The recorded Google check returned HTTP 503.
+Live provider compatibility remains unverified.
+See [the runtime check record](docs/implementation/results/02b-runtime.md) for the result and limits.
 Do not run sample initialization on the existing incident fleet.
 
 ---

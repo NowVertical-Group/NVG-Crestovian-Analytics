@@ -32,7 +32,18 @@ Do not silently switch models or price tiers.
 Add a repeatable provider smoke command.
 Do not export credentials or raw secret-bearing evidence.
 
-## Offline checkpoint
+## Current runtime state
+
+The user approved the bounded runtime data and Google destination on 30 November 2026.
+Production model transmission is enabled.
+Phoenix traces remain local.
+Ticket 02b is closed for runtime activation and the bounded provider check.
+All 88 combined offline tests passed after the integration merge.
+Google returned HTTP 503 in the recorded provider check.
+Complete live provider compatibility remains unverified.
+See [the runtime check record](../results/02b-runtime.md) for the result and limits.
+
+## Offline checkpoint before runtime approval on 30 November 2026
 
 The offline implementation uses `FunctionAgent` and typed final tools.
 The PostgreSQL ledger limits each agent to four model requests and eight evidence reads for one incident.
@@ -43,13 +54,13 @@ Only background triage can send a specific question to the private resolver.
 The Airflow adapter remains the only executable-plan builder.
 Model uncertainty prevents execution and preserves the proposed operations for manual review.
 
-Production model requests remain disabled pending explicit payload approval.
-The runner currently requires `httpx.MockTransport`.
+At this checkpoint, production model requests remained disabled pending explicit payload approval.
+The runner required `httpx.MockTransport` at this checkpoint.
 The activation patch and payload note are review-only files in `/private/tmp/`.
 Ticket 02 is closed for the offline implementation.
 The code is merged into `codex/agent-mvp`.
-Ticket 02b remains open for production activation and the live provider check.
-Explicit user permission is still pending.
+Ticket 02b remained open for production activation and the live provider check.
+Explicit user permission was pending at this checkpoint.
 The earlier four-request provider probe remains exhausted.
 It did not verify a final typed decision.
 
@@ -76,7 +87,7 @@ The test run reported 1,012 dependency deprecation warnings.
 The offline smoke command passed with case ID `merge-offline-20261130-970d568`.
 It made two mock model requests.
 It checked an evidence tool result and a typed final decision.
-The runner still requires `httpx.MockTransport`.
+The runner required `httpx.MockTransport` for these checks.
 No Google request was sent for these checks.
 Live Airflow and provider compatibility remain unverified.
 The official STE reference and FAQ returned HTTP 403.

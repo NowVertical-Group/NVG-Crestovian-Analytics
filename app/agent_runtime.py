@@ -162,16 +162,35 @@ class AgentSession:
             document = response.json()
         except ValueError:
             document = {}
-        for choice in document.get('choices', []):
-            for call in choice.get('message', {}).get('tool_calls', []):
-                if call.get('id') and call.get('extra_content'):
-                    self.signatures[call['id']] = call['extra_content']
+        if not isinstance(document, dict):
+            document = {}
+        choices = document.get('choices')
+        if not isinstance(choices, list):
+            choices = []
+        for choice in choices:
+            if not isinstance(choice, dict):
+                continue
+            message = choice.get('message')
+            if not isinstance(message, dict):
+                continue
+            calls = message.get('tool_calls')
+            if not isinstance(calls, list):
+                continue
+            for call in calls:
+                if not isinstance(call, dict):
+                    continue
+                tool_call_id = call.get('id')
+                extra_content = call.get('extra_content')
+                if isinstance(tool_call_id, str) and isinstance(extra_content, dict):
+                    self.signatures[tool_call_id] = extra_content
         usage = document.get('usage')
         price_in, price_out, price_source = request.extensions['agent_price']
         record = {'http_status': response.status_code, 'model': self.settings.model, 'provider': self.settings.base_url, 'price_source': price_source}
         actual_cost = None
         if isinstance(usage, dict):
-            record.update(usage)
+            for name, value in usage.items():
+                if name not in record:
+                    record[name] = value
             prompt = usage.get('prompt_tokens')
             output = usage.get('completion_tokens')
             total = usage.get('total_tokens')
@@ -185,7 +204,7 @@ class AgentSession:
         self.activity('agent_model_completed', call_id=call_id, usage=record)
         span = self.pending_spans.pop(call_id)
         try:
-            record_output(span, {'http_status': response.status_code, 'usage': record, 'choices': self.clean(document.get('choices', []))}, self.secrets)
+            record_output(span, {'http_status': response.status_code, 'usage': record, 'choices': self.clean(choices)}, self.secrets)
         finally:
             span.end()
 
@@ -249,9 +268,7 @@ class AgentRunner:
 
         session = AgentSession(self, incident_id, agent, event)
         try:
-            # Production transmission awaits explicit approval of the bounded payload.
-            if not isinstance(self.transport, httpx.MockTransport):
-                raise BudgetExceeded('Production provider transmission awaits payload approval')
+            self.settings.prices()
             limits = session.step()
             remaining = self.settings.timeout - (datetime.now(timezone.utc) - limits['started_at']).total_seconds()
             async with httpx.AsyncClient(transport=self.transport, event_hooks={'request': [session.before_request], 'response': [session.after_response]}, timeout=min(45, remaining), follow_redirects=False) as client:
