@@ -5,12 +5,14 @@ This note uses current Google documentation and LlamaIndex source files on `main
 These sources can change.
 The review did not test a provider or a selected LlamaIndex package version.
 
-## Current repository setting
+## Research baseline before runtime implementation
 
 The repository keeps the provider configuration in environment variables.
 `.env.example` sets `LLM_MODEL=gemma-4-31b-it`.
 It sets `LLM_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai`.
-`pyproject.toml` does not declare a LlamaIndex dependency.
+The research baseline did not declare a LlamaIndex dependency.
+The runtime now pins LlamaIndex packages in `pyproject.toml`.
+See [the runtime check record](../docs/implementation/results/02b-runtime.md).
 The review did not read `.env` or credentials.
 
 ## Gemma API tools

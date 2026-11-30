@@ -93,7 +93,12 @@ make run
 This command starts both agent services, the worker, Airflow, PostgreSQL, and Phoenix.
 The dashboard is available at [127.0.0.1:8000](http://127.0.0.1:8000).
 The guide separates sample-data checks, provider checks, and approved recovery checks.
-Use [ticket 05](docs/implementation/issues/05-validation.md) for full startup and live checks.
+Use [the manual checklist](docs/manual-testing.md) for Swagger and approved recovery checks.
+Use [the code map](docs/code-map.md) for runtime files and PostgreSQL tables.
+Run `make eval` for selected offline decisions and operational stages.
+See [the evaluation guide](evals/README.md) for optional model checks and dataset limits.
+Ticket 05 does not run the live stack.
+`SUBMISSION.md` remains deferred.
 The approved Google runtime is enabled.
 All 88 combined offline tests passed with PostgreSQL on 30 November 2026.
 The recorded Google check returned HTTP 503.
