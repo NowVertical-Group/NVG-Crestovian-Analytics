@@ -29,7 +29,9 @@ The Airflow worker must defer that event until the current state is known.
 
 ## Worker commands
 
-- `intake_event(event, snapshot=None)` stores an event and returns its incident.
+- `intake_event(event, snapshot=None, enqueue=True)` stores an event and returns its incident.
+  Use `enqueue=False` for assessment-only intake.
+- `open_incident(target)` records a direct resolution request without a failure event.
 - `get_incident(incident_id)` returns the incident, events, activity, plans, and operations.
 - `list_incidents(limit=100)` returns recent incidents.
 - `update_incident(incident_id, status, **details)` stores status and redacted details.
@@ -62,6 +64,7 @@ An absent setting uses `setting_exists=False` and `expected_value=None`.
 - `create_plan(plan)` stores an immutable plan version.
 - `get_plan(plan_id, version=None)` returns `{'plan': ..., 'approval': ...}`.
 - `save_plan(plan_id, version)` saves the stored plan without an execution job.
+- `reject_plan(plan_id, version)` rejects a version before approval.
 - `approve_plan(plan_id, version, reviewer_name, now=None)` records approval and queues the stored plan.
 
 Approval covers all stored operations and the selected task set.

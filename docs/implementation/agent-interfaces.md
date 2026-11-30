@@ -58,7 +58,8 @@ Resolution also reads configuration and schema.
 Only background triage has `ask_resolution_question`.
 GitHub history is optional and is not enabled in this checkpoint.
 Local source is not proof of the deployed source version.
-Sample run history has an explicit sample-data source.
+An exact target uses live run history as of the event time.
+An event without an exact target uses an explicit sample-data source.
 The tools preserve unknown same-run attempt history as `None`.
 
 The worker stores each bounded, redacted evidence result as `agent_evidence` activity.

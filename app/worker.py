@@ -33,7 +33,7 @@ class Worker:
     def __init__(self, store: Store):
         self.store = store
 
-    def intake_event(self, event: PipelineEvent, snapshot: TaskSnapshot | None = None):
+    def intake_event(self, event: PipelineEvent, snapshot: TaskSnapshot | None = None, *, enqueue=True):
         event = PipelineEvent.model_validate(event)
         status, reason = event_route(event, snapshot)
         identity = event.target.task_key() if event.target else 'event:' + event.event_id
@@ -89,9 +89,22 @@ class Worker:
             incident_id = row['incident_id']
             connection.execute('INSERT INTO events (event_id,incident_id,document,source_document) VALUES (%s,%s,%s,%s)', (event.event_id, incident_id, Jsonb(document), Jsonb(source_document)))
             self._activity(connection, incident_id, {'kind': 'event', 'event_id': event.event_id, 'status': status, 'reason': reason})
-            if status == 'queued' and not stale_event:
+            if enqueue and status == 'queued' and not stale_event:
                 self._queue(connection, 'investigate:' + incident_id, incident_id, 'investigate', {})
             return self._incident(connection, incident_id)
+
+    def open_incident(self, target):
+        identity = target.task_key()
+        document = {'target': target.model_dump(mode='json'), 'reason': 'Direct recovery plan request. Prior attempt history is incomplete.'}
+        with self.store.transaction() as connection:
+            connection.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))', (identity,))
+            row = connection.execute("""INSERT INTO incidents (incident_id,target_key,status,document)
+                VALUES (%s,%s,'needs_review',%s) ON CONFLICT (target_key) DO NOTHING RETURNING incident_id""", (str(uuid4()), identity, Jsonb(document))).fetchone()
+            if row is None:
+                row = connection.execute('SELECT incident_id FROM incidents WHERE target_key=%s', (identity,)).fetchone()
+            else:
+                self._activity(connection, row['incident_id'], {'kind': 'resolution_request', 'target': document['target']})
+            return self._incident(connection, row['incident_id'])
 
     def _activity(self, connection, incident_id, document):
         connection.execute('INSERT INTO activity (incident_id, document) VALUES (%s,%s)', (incident_id, Jsonb(redact(document))))
@@ -207,10 +220,27 @@ class Worker:
     def save_plan(self, plan_id, version):
         with self.store.transaction() as connection:
             plan = self._plan(connection, plan_id, version, lock=True)
+            if plan['status'] == 'needs_review' and not plan['executable']:
+                self._activity(connection, plan['incident_id'], {'kind': 'saved', 'plan_id': plan_id, 'version': version})
             if plan['status'] in {'pending_approval', 'saved'}:
                 connection.execute("UPDATE plans SET status='saved' WHERE plan_id=%s AND version=%s", (plan_id, version))
                 self._activity(connection, plan['incident_id'], {'kind': 'saved', 'plan_id': plan_id, 'version': version})
                 plan['status'] = 'saved'
+            return plan
+
+    def reject_plan(self, plan_id, version):
+        with self.store.transaction() as connection:
+            plan = self._plan(connection, plan_id, version, lock=True)
+            if plan['status'] == 'rejected':
+                return plan
+            if plan['status'] not in {'pending_approval', 'saved', 'needs_review'}:
+                raise ConflictError('Only a plan awaiting review can be rejected')
+            approval = connection.execute('SELECT 1 FROM approvals WHERE plan_id=%s AND version=%s', (plan_id, version)).fetchone()
+            if approval:
+                raise ConflictError('An approved plan cannot be rejected')
+            connection.execute("UPDATE plans SET status='rejected' WHERE plan_id=%s AND version=%s", (plan_id, version))
+            self._activity(connection, plan['incident_id'], {'kind': 'rejected', 'plan_id': plan_id, 'version': version})
+            plan['status'] = 'rejected'
             return plan
 
     def _execution_error(self, connection, plan):
@@ -243,6 +273,8 @@ class Worker:
             latest = connection.execute('SELECT max(version) AS version FROM plans WHERE plan_id=%s', (plan_id,)).fetchone()['version']
             if latest != version:
                 raise ConflictError('Only the latest stored version can be approved')
+            if plan['status'] not in {'pending_approval', 'saved'}:
+                raise ConflictError('The stored plan is not awaiting approval')
             parsed = RecoveryPlan.model_validate(plan)
             error = self._execution_error(connection, parsed)
             if error:
@@ -267,6 +299,8 @@ class Worker:
             latest = connection.execute('SELECT max(version) AS version FROM plans WHERE plan_id=%s', (plan_id,)).fetchone()['version']
             if latest != version:
                 raise ConflictError('The approved plan version is no longer current')
+            if plan['status'] not in {'approved', 'executing'}:
+                raise ConflictError('The stored plan is not approved for execution')
             approval = connection.execute('SELECT * FROM approvals WHERE plan_id=%s AND version=%s FOR UPDATE', (plan_id, version)).fetchone()
             if approval is None:
                 raise ConflictError('The stored plan has no approval')
@@ -328,6 +362,9 @@ class Worker:
             connection.execute('UPDATE operations SET status=%s, document=%s WHERE operation_key=%s', (status, Jsonb(document), operation_key))
             if status != 'unknown':
                 connection.execute('DELETE FROM resource_locks WHERE operation_key=%s', (operation_key,))
+                if status == 'succeeded' and row['status'] in {'submitted', 'unknown'}:
+                    connection.execute("""UPDATE plans SET status='executing' WHERE plan_id=%s AND version=%s AND status='needs_review'
+                        AND NOT EXISTS (SELECT 1 FROM operations WHERE plan_id=%s AND version=%s AND status IN ('submitted','unknown'))""", (row['plan_id'], row['version'], row['plan_id'], row['version']))
             else:
                 connection.execute("UPDATE incidents SET status='needs_review', updated_at=now() WHERE incident_id=%s", (row['incident_id'],))
                 connection.execute("UPDATE plans SET status='needs_review' WHERE plan_id=%s AND version=%s", (row['plan_id'], row['version']))

@@ -11,10 +11,11 @@ import httpx
 from llama_index.llms.openai_like import OpenAILike
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.history import history_evidence
 from app.models import PipelineEvent, RecoveryPlan, ResolveRequest, TriageDecision
 from app.observability import observation, record_output, sanitized, start_model_span
 from app.policy import get_policy
-from app.triage import catalog_entry, pipeline_for_dag, run_history
+from app.triage import catalog_entry, pipeline_for_dag
 from app.worker import BudgetExceeded
 
 
@@ -229,10 +230,16 @@ class AgentRunner:
         reason = policy.urgent_reason(event)
         if reason:
             return TriageDecision(**base, action='escalate', reasoning=reason)
-        rule = policy.assessment_rule(event, catalog_entry(event.pipeline_id), run_history(event.pipeline_id, event.timestamp))
-        if rule:
+        history = await history_evidence(event, self.backend)
+        rule = policy.assessment_rule(event, catalog_entry(event.pipeline_id), history['data'], live=event.target is not None)
+        live_web = event.target is not None and event.pipeline_id == 'pl_web_analytics'
+        if rule and not live_web:
             return TriageDecision(**base, action=rule[0], reasoning=rule[1], confidence='high', evidence_refs=['catalog:' + event.pipeline_id])
         assessment = await self._run(event, incident_id, 'triage', background)
+        if live_web:
+            self.worker.record_activity(incident_id, {'kind': 'policy_history', 'evidence': history})
+            if rule:
+                assessment = assessment.model_copy(update={'action': rule[0], 'reasoning': assessment.reasoning + ' ' + rule[1]})
         return TriageDecision(**base, **assessment.model_dump())
 
     async def _run(self, event, incident_id, agent, background=False):

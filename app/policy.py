@@ -20,7 +20,7 @@ class BatchETLPolicy:
             return 'The market gate has passed without confirmed current risk scores'
         return None
 
-    def assessment_rule(self, event, catalog, history):
+    def assessment_rule(self, event, catalog, history, *, live=False):
         if catalog['type'] != event.pipeline_type:
             return 'escalate', 'The pipeline type does not match its catalog policy'
         if catalog.get('deprecated') is True:
@@ -30,10 +30,10 @@ class BatchETLPolicy:
         if event.rows_processed == 0 and (event.status != 'failed' or event.pipeline_id == 'pl_report_export'):
             return 'escalate', 'Zero output has no independent source-completeness evidence'
         if event.pipeline_id == 'pl_web_analytics':
-            return self.web_freshness_rule(event, history)
+            return self.web_freshness_rule(event, history, live=live)
         return None
 
-    def web_freshness_rule(self, event, history):
+    def web_freshness_rule(self, event, history, *, live=False):
         from datetime import datetime
 
         now = event.timestamp.astimezone(timezone.utc)
@@ -45,6 +45,9 @@ class BatchETLPolicy:
             completed = datetime.fromisoformat(entry['completed_at'].replace('Z', '+00:00'))
             if now - completed > timedelta(hours=4):
                 return 'escalate', 'The web dashboard freshness tolerance has expired'
+            if live:
+                # A schedule alone does not prove future completion or source completeness.
+                return None
             if next_run <= completed + timedelta(hours=4):
                 return 'skip', 'The next scheduled web run is within the four-hour freshness tolerance'
             return 'escalate', 'The next scheduled web run is outside the freshness tolerance'

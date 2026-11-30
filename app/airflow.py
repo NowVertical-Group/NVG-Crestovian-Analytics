@@ -348,11 +348,6 @@ class AirflowAdapter:
         if policy is None:
             plan.missing_evidence = ['Unknown pipeline type']
             return plan
-        if plan.missing_evidence:
-            return plan
-        if assessment and getattr(assessment, 'action', None) != 'retry':
-            plan.proposed_action = getattr(assessment, 'action', 'escalate')
-            return plan
         try:
             target = self.resolve_target(request)
             if target.map_index != -1:
@@ -391,8 +386,8 @@ class AirflowAdapter:
             preserved = by_id['extract_raw_events']
             plan.preconditions = RecoveryPreconditions(task_definitions=definitions, preserved_tasks=[TaskSnapshot(target=ActionTarget.model_validate(preserved['target']), state='success')])
             plan.recovery_basis = 'verified_repair'
-            plan.executable = True
+            plan.executable = not plan.missing_evidence and (assessment is None or getattr(assessment, 'action', None) == 'retry')
             plan.evidence_refs.extend(['airflow:task_state', 'airflow:configuration', 'airflow:schema', 'airflow:logs', 'airflow:clear_preview'])
         except (AirflowEvidenceError, KeyError) as error:
-            plan.missing_evidence = [str(error)]
+            plan.missing_evidence = list(dict.fromkeys(plan.missing_evidence + [str(error)]))
         return plan
